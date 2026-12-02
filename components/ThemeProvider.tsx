@@ -17,27 +17,18 @@ function getInitialTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(getInitialTheme);
-  const [mounted, setMounted] = useState(false);
+  const [theme, setTheme] = useState<Theme>('light');
 
   useEffect(() => {
-    setMounted(true);
-    const saved = localStorage.getItem('ziwei-theme') as Theme | null;
-    if (saved === 'light' || saved === 'dark') setTheme(saved);
+    // The inline script applies the saved theme before the page is painted.
+    setTheme(getInitialTheme());
   }, []);
 
-  useEffect(() => {
-    if (!mounted) return;
-    const root = document.documentElement;
-    root.setAttribute('data-theme', theme);
-    localStorage.setItem('ziwei-theme', theme);
-  }, [theme, mounted]);
-
   const toggle = () => {
-    const root = document.documentElement;
-    root.classList.add('theme-transitioning');
-    setTheme(t => t === 'dark' ? 'light' : 'dark');
-    setTimeout(() => root.classList.remove('theme-transitioning'), 180);
+    const next = getInitialTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    setTheme(next);
+    try { localStorage.setItem('ziwei-theme', next); } catch { /* Storage may be unavailable. */ }
   };
 
   return (

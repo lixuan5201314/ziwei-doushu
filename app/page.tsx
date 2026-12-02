@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
 import { useTheme } from '@/components/ThemeProvider';
 import AccountMenu from '@/components/AccountMenu';
 import styles from './home.module.css';
@@ -38,7 +38,16 @@ const principles = [
 function ThemeButton() {
   const { theme, toggle } = useTheme();
   const isDark = theme === 'dark';
-  return <button className={styles.iconButton} type="button" onClick={toggle} aria-label={isDark ? '切换到浅色模式' : '切换到深色模式'}><Icon name={isDark ? 'sun' : 'moon'} /></button>;
+  return <button className={styles.iconButton} type="button" onClick={toggle} aria-label="深色模式" aria-pressed={isDark}><Icon name={isDark ? 'sun' : 'moon'} /></button>;
+}
+
+function NavigationHint() {
+  const { pending } = useLinkStatus();
+  return pending ? <span className={styles.pending} role="status"><span className="sr-only">正在打开</span></span> : null;
+}
+
+function ToolLink({ href, className, children }: { href: string; className?: string; children: React.ReactNode }) {
+  return <Link href={href} className={className} prefetch={false}>{children}<NavigationHint /></Link>;
 }
 
 export default function HomePage() {
@@ -47,7 +56,12 @@ export default function HomePage() {
       <header className={styles.header}>
         <div className={styles.headerInner}>
           <Link className={styles.brand} href="/" aria-label="紫微研究首页"><span className={styles.brandMark}>紫微</span><span>紫微研究</span></Link>
-          <nav className={styles.nav} aria-label="主要导航"><Link href="/chart" prefetch={false}>排盘</Link><Link href="/heming" prefetch={false}>合盘</Link><Link href="/library" prefetch={false}>古籍</Link><Link href="/knowledge" prefetch={false}>知识库</Link></nav>
+          <nav className={styles.nav} aria-label="主要导航">
+            <ToolLink href="/chart">排盘</ToolLink>
+            <ToolLink href="/heming">合盘</ToolLink>
+            <ToolLink href="/library">古籍</ToolLink>
+            <ToolLink href="/knowledge">知识库</ToolLink>
+          </nav>
           <div className={styles.headerActions}><AccountMenu /><ThemeButton /></div>
         </div>
       </header>
@@ -58,7 +72,7 @@ export default function HomePage() {
             <p className={styles.eyebrow}>紫微斗数研究工具</p>
             <h1>清晰排盘，<br />逐项研读。</h1>
             <p className={styles.heroDescription}>从出生信息到完整命盘，用结构化方式呈现宫位、星曜与四化；同时连接古籍资料，便于查阅和复核。</p>
-            <div className={styles.actions}><Link className={styles.primaryButton} href="/chart" prefetch={false}>开始排盘 <Icon name="arrow" /></Link><Link className={styles.secondaryButton} href="/library" prefetch={false}>查阅古籍</Link></div>
+            <div className={styles.actions}><ToolLink className={styles.primaryButton} href="/chart">开始排盘 <Icon name="arrow" /></ToolLink><ToolLink className={styles.secondaryButton} href="/library">查阅古籍</ToolLink></div>
             <dl className={styles.stats}><div><dt>14</dt><dd>主星</dd></div><div><dt>12</dt><dd>宫位</dd></div><div><dt>4</dt><dd>四化</dd></div></dl>
           </div>
           <div className={styles.processPanel} aria-label="排盘流程">
@@ -68,7 +82,7 @@ export default function HomePage() {
               <li><span className={styles.stepNumber}>02</span><div><strong>生成完整命盘</strong><p>十二宫、星曜与四化信息</p></div></li>
               <li><span className={styles.stepNumber}>03</span><div><strong>查看结构说明</strong><p>结合宫位关系逐项研读</p></div></li>
             </ol>
-            <Link className={styles.panelLink} href="/chart" prefetch={false}>进入排盘工具 <Icon name="chevron" size={16} /></Link>
+            <ToolLink className={styles.panelLink} href="/chart">进入排盘工具 <Icon name="chevron" size={16} /></ToolLink>
           </div>
         </section>
 
@@ -89,7 +103,7 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className={styles.cta}><div><p className={styles.eyebrow}>开始使用</p><h2>生成你的第一张命盘</h2><p>使用邮箱注册并登录后，即可生成、保存和导出完整命盘。</p></div><Link className={styles.primaryButton} href="/chart" prefetch={false}>开始排盘 <Icon name="arrow" /></Link></section>
+        <section className={styles.cta}><div><p className={styles.eyebrow}>开始使用</p><h2>生成你的第一张命盘</h2><p>使用邮箱注册并登录后，即可生成、保存和导出完整命盘。</p></div><ToolLink className={styles.primaryButton} href="/chart">开始排盘 <Icon name="arrow" /></ToolLink></section>
       </main>
 
       <footer className={styles.footer}><div><span className={styles.brandMark}>紫微</span><span>紫微研究</span></div><p>资料仅供传统文化研究与学习参考</p><nav aria-label="页脚导航"><Link href="/privacy">隐私</Link><Link href="/terms">条款</Link></nav></footer>

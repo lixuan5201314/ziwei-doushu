@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState, type RefObject } from 'react';
 import type { BirthInfo } from '@/lib/ziwei/types';
 import { SHICHEN } from '@/lib/ziwei/constants';
 import { PROVINCES } from '@/lib/ziwei/cities';
@@ -29,11 +29,15 @@ interface BirthFormProps {
   initialData?: Partial<BirthFormState>;
   onFormSave?: (data: BirthFormState) => void;
   hideSubmit?: boolean;
+  title?: string;
+  formRef?: RefObject<HTMLFormElement>;
+  headingRef?: RefObject<HTMLHeadingElement>;
 }
 
 const SHICHEN_NAMES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
 
-export default function BirthForm({ onSubmit, loading = false, initialData, onFormSave, hideSubmit }: BirthFormProps) {
+export default function BirthForm({ onSubmit, loading = false, initialData, onFormSave, hideSubmit, title = '填写排盘资料', headingRef, formRef }: BirthFormProps) {
+  const formId = useId();
   const [form, setForm] = useState<BirthFormState>({
     name: initialData?.name ?? '',
     year: initialData?.year ?? '',
@@ -88,19 +92,24 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
     setForm((current) => ({ ...current, city: name, longitude: city?.longitude ?? 120, useTrueSolarTime: !!city && current.useTrueSolarTime }));
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSubmitAttempted(true);
     setTouched({ year: true, month: true, day: true });
-    if (hasError) return;
+    const firstError = Object.entries(errors).find(([, message]) => message);
+    if (firstError) {
+      const control = event.currentTarget.elements.namedItem(firstError[0]);
+      if (control instanceof HTMLSelectElement) control.focus();
+      return;
+    }
     onFormSave?.({ ...form });
     onSubmit(formToBirthInfo(form));
   };
 
   return (
-    <form className={styles.form} onSubmit={handleSubmit} noValidate>
+    <form ref={formRef} className={styles.form} onSubmit={handleSubmit} aria-labelledby={formId} noValidate>
       <div className={styles.formHeader}>
-        <div><p className={styles.kicker}>出生信息</p><h2>填写排盘资料</h2></div>
+        <div><p className={styles.kicker}>出生信息</p><h2 id={formId} ref={headingRef} tabIndex={-1}>{title}</h2></div>
         <p><span>必填</span> 日期、时间、性别</p>
       </div>
 
@@ -119,9 +128,9 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
       <div className={styles.section}>
         <div className={styles.sectionTitle}><span>02</span><div><h3>出生日期</h3><p>使用公历日期。</p></div></div>
         <div className={styles.threeColumns}>
-          <label className={styles.field}><span>年份</span><select value={form.year} aria-invalid={showError('year')} onChange={(event) => { update('year', event.target.value); setTouched((current) => ({ ...current, year: true })); }}><option value="">选择年份</option>{Array.from({ length: 127 }, (_, index) => 2026 - index).map((year) => <option key={year} value={year}>{year} 年</option>)}</select>{showError('year') && <small className={styles.error}>{errors.year}</small>}</label>
-          <label className={styles.field}><span>月份</span><select value={form.month} aria-invalid={showError('month')} onChange={(event) => { update('month', event.target.value); setTouched((current) => ({ ...current, month: true })); }}><option value="">选择月份</option>{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <option key={month} value={month}>{month} 月</option>)}</select>{showError('month') && <small className={styles.error}>{errors.month}</small>}</label>
-          <label className={styles.field}><span>日期</span><select value={form.day} aria-invalid={showError('day')} onChange={(event) => { update('day', event.target.value); setTouched((current) => ({ ...current, day: true })); }}><option value="">选择日期</option>{Array.from({ length: 31 }, (_, index) => index + 1).map((day) => <option key={day} value={day}>{day} 日</option>)}</select>{showError('day') && <small className={styles.error}>{errors.day}</small>}</label>
+          <label className={styles.field}><span>年份</span><select name="year" required aria-describedby={showError('year') ? formId + '-year' : undefined} value={form.year} aria-invalid={showError('year')} onChange={(event) => { update('year', event.target.value); setTouched((current) => ({ ...current, year: true })); }}><option value="">选择年份</option>{Array.from({ length: 127 }, (_, index) => 2026 - index).map((year) => <option key={year} value={year}>{year} 年</option>)}</select>{showError('year') && <small id={formId + '-year'} className={styles.error}>{errors.year}</small>}</label>
+          <label className={styles.field}><span>月份</span><select name="month" required aria-describedby={showError('month') ? formId + '-month' : undefined} value={form.month} aria-invalid={showError('month')} onChange={(event) => { update('month', event.target.value); setTouched((current) => ({ ...current, month: true })); }}><option value="">选择月份</option>{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <option key={month} value={month}>{month} 月</option>)}</select>{showError('month') && <small id={formId + '-month'} className={styles.error}>{errors.month}</small>}</label>
+          <label className={styles.field}><span>日期</span><select name="day" required aria-describedby={showError('day') ? formId + '-day' : undefined} value={form.day} aria-invalid={showError('day')} onChange={(event) => { update('day', event.target.value); setTouched((current) => ({ ...current, day: true })); }}><option value="">选择日期</option>{Array.from({ length: 31 }, (_, index) => index + 1).map((day) => <option key={day} value={day}>{day} 日</option>)}</select>{showError('day') && <small id={formId + '-day'} className={styles.error}>{errors.day}</small>}</label>
         </div>
       </div>
 

@@ -7,6 +7,16 @@
 .nav { display: flex; align-items: center; gap: var(--space-6); }
 .nav a, .footer a { color: var(--tx-2); font-size: 13px; text-decoration: none; }
 .nav a:hover, .footer a:hover { color: var(--tx-0); }
+.nav a { min-height: 44px; display: inline-flex; align-items: center; }
+.nav a, .primaryButton, .secondaryButton, .panelLink { position: relative; }
+.pending { position: absolute; inset-inline: var(--space-2); bottom: var(--space-1); height: 2px; background: currentColor; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pending { transform-origin: left; animation: pending-in var(--motion-normal) var(--ease-out) var(--motion-fast) backwards; }
+  @keyframes pending-in { from { opacity: 0; transform: scaleX(.35); } }
+  .page, .header, .processPanel, .libraryBlock { transition: background-color var(--motion-normal) ease, color var(--motion-normal) ease; }
+  .iconButton:active > svg { transform: scale(.92); }
+  .iconButton > svg { transition: transform var(--motion-fast) var(--ease-out); }
+}
 .iconButton { width: 36px; height: 36px; justify-self: end; display: inline-grid; place-items: center; border: 1px solid var(--bdr-med); border-radius: var(--radius-2); background: transparent; color: var(--tx-1); cursor: pointer; }
 .headerActions { justify-self: end; display: flex; align-items: center; gap: var(--space-2); }
 .iconButton:hover { background: var(--bg-1); }
@@ -83,8 +93,11 @@
 
 @media (max-width: 640px) {
   .headerInner, .hero, .section, .cta, .footer { width: min(100% - 32px, 1160px); }
-  .headerInner { grid-template-columns: 1fr auto; min-height: 56px; }
-  .nav { display: none; }
+  .headerInner { grid-template-columns: 1fr auto; grid-template-areas: "brand actions" "nav nav"; row-gap: 0; padding-top: var(--space-2); }
+  .brand { grid-area: brand; }
+  .headerActions { grid-area: actions; }
+  .nav { grid-area: nav; gap: var(--space-2); }
+  .nav a { flex: 1; justify-content: center; }
   .brandMark { width: 34px; height: 26px; }
   .hero { padding-block: var(--space-8); }
   .hero h1 { font-size: 48px; }

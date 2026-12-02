@@ -2,8 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import BirthForm, { type BirthFormState } from '@/components/BirthForm';
 import ChartBoard from '@/components/ChartBoard';
+import ChartDownloads from './ChartDownloads';
 import InsightPanel from '@/components/InsightPanel';
-import TimeNav, { type TimeView } from '@/components/TimeNav';
 import { generateChart } from '@/lib/ziwei/algorithm';
 import { formToBirthInfo, getBirthTime } from '@/lib/ziwei/share';
 import { BRANCHES } from '@/lib/ziwei/constants';
@@ -31,12 +31,10 @@ interface SavedChartItem {
 export default function ChartPage() {
   const [chart, setChart] = useState<ZiweiChart | null>(null);
   const [selectedPalace, setSelectedPalace] = useState<Palace | null>(null);
-  const [view, setView] = useState<TimeView>('mingpan');
-  const [liunianYear, setLiunianYear] = useState(() => new Date().getFullYear());
-  const [exporting, setExporting] = useState(false);
   const [currentForm, setCurrentForm] = useState<BirthFormState | null>(null);
-  const [initialForm, setInitialForm] = useState<Partial<BirthFormState> | undefined>();
-  const [formKey, setFormKey] = useState(0);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const editHeadingRef = useRef<HTMLHeadingElement>(null);
+  const returningToForm = useRef(false);
   const [savedCharts, setSavedCharts] = useState<SavedChartItem[]>([]);
   const [savedLoading, setSavedLoading] = useState(true);
   const [saveMessage, setSaveMessage] = useState('');
@@ -53,38 +51,8 @@ export default function ChartPage() {
     return () => { active = false; };
   }, []);
 
-  const download = (content: Blob, filename: string) => {
-    const url = URL.createObjectURL(content);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const exportName = chart?.birthInfo.name?.trim().replace(/[\\/:*?"<>|]/g, '-') || '紫微命盘';
-
-  const exportJson = () => {
-    if (!chart) return;
-    download(new Blob([JSON.stringify(chart, null, 2)], { type: 'application/json;charset=utf-8' }), `${exportName}.json`);
-  };
-
-  const exportPng = async () => {
-    if (!exportRef.current || !chart) return;
-    setExporting(true);
-    try {
-      const html2canvas = (await import('html2canvas')).default;
-      const canvas = await html2canvas(exportRef.current, { backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--bg-0').trim() || '#f7f7f5', scale: Math.min(window.devicePixelRatio || 1, 2), useCORS: true });
-      canvas.toBlob((blob) => { if (blob) download(blob, `${exportName}.png`); }, 'image/png');
-    } finally {
-      setExporting(false);
-    }
-  };
-
   const loadSavedChart = (item: SavedChartItem) => {
-    setInitialForm(item.birthData);
     setCurrentForm(item.birthData);
-    setFormKey((value) => value + 1);
     setChart(generateChart(formToBirthInfo(item.birthData)));
     setSaveMessage(`已载入：${item.label}`);
   };
@@ -146,6 +114,14 @@ export default function ChartPage() {
     }
   };
 
+  useEffect(() => {
+    const target = chart ? workspaceRef.current : returningToForm.current ? editHeadingRef.current : null;
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'instant', block: 'start' });
+    returningToForm.current = false;
+  }, [chart]);
+
   // ── 未起盘：展示出生信息表单 ──
   if (!chart) {
     return (
@@ -179,36 +155,27 @@ export default function ChartPage() {
           )}
         </section>
         {saveMessage && <p className={styles.saveMessage}>{saveMessage}</p>}
-        <BirthForm key={formKey} initialData={initialForm} onFormSave={setCurrentForm} onSubmit={startChart} />
+        <BirthForm headingRef={editHeadingRef} initialData={currentForm ?? undefined} onFormSave={setCurrentForm} onSubmit={startChart} />
       </main>
     );
   }
 
   // ── 已起盘：命盘 + 解读 ──
   return (
-    <main className={styles.workspace}>
+    <main ref={workspaceRef} tabIndex={-1} aria-label="命盘结果" className={styles.workspace}>
       <div className={styles.toolbar}>
-        <button type="button" onClick={() => { setChart(null); setSelectedPalace(null); }} className={styles.resetButton}>
+        <button type="button" onClick={() => { returningToForm.current = true; setChart(null); setSelectedPalace(null); setSaveMessage(''); }} className={styles.resetButton}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
-          重新起盘
+          修改出生资料
         </button>
         <div className={styles.exportActions}>
           <button type="button" onClick={() => void saveCurrentChart()} disabled={saving || !currentForm}>{saving ? '正在保存' : '保存命盘'}</button>
-          <button type="button" onClick={exportPng} disabled={exporting}>{exporting ? '正在生成' : '导出图片'}</button>
-          <button type="button" onClick={exportJson}>导出数据</button>
+          <ChartDownloads chart={chart} target={exportRef} />
           <button type="button" onClick={() => window.print()}>打印或 PDF</button>
         </div>
       </div>
 
       {saveMessage && <p className={styles.saveMessage} role="status">{saveMessage}</p>}
-
-      <TimeNav
-        chart={chart}
-        view={view}
-        liunianYear={liunianYear}
-        onViewChange={setView}
-        onYearChange={setLiunianYear}
-      />
 
       <div className={styles.chartGrid} ref={exportRef}>
         <ChartBoard chart={chart} onPalaceSelect={setSelectedPalace} />

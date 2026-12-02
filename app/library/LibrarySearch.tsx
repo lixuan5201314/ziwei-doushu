@@ -1,70 +1,35 @@
 'use client';
 
-/**
- * 古籍库搜索框 — client component
- *
- * 输入 → 实时搜索 → 跳转 /library/search?q=xxx
- */
-
-import { useState, useTransition } from 'react';
+import { type FormEvent, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import styles from './LibrarySearch.module.css';
 
-export default function LibrarySearch() {
-  const [q, setQ] = useState('');
+export default function LibrarySearch({ initialQuery = '' }: { initialQuery?: string }) {
+  const [query, setQuery] = useState(initialQuery);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
 
-  const submit = () => {
-    const query = q.trim();
-    if (!query) return;
-    startTransition(() => {
-      router.push(`/library/search?q=${encodeURIComponent(query)}`);
-    });
-  };
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = query.trim();
+    if (!term || isPending) return;
+    startTransition(() => router.push(`/library/search?q=${encodeURIComponent(term)}`));
+  }
 
   return (
-    <div style={{
-      display: 'flex',
-      gap: '8px',
-      padding: '6px',
-      background: 'var(--bg-card)',
-      border: '1px solid rgba(184,146,42,0.3)',
-      borderRadius: '12px',
-      boxShadow: 'none',
-    }}>
+    <form role="search" action="/library/search" onSubmit={submit} className={styles.form}>
       <input
-        value={q}
-        onChange={e => setQ(e.target.value)}
-        onKeyDown={e => e.key === 'Enter' && submit()}
-        placeholder="搜索古籍原文，如：七杀朝斗 / 双禄朝垣 / 化忌"
-        style={{
-          flex: 1,
-          padding: '10px 14px',
-          border: 'none',
-          outline: 'none',
-          fontSize: '14px',
-          color: 'var(--tx-0)',
-          background: 'transparent',
-        }}
+        type="search"
+        name="q"
+        aria-label="搜索古籍原文"
+        placeholder="例如：七杀朝斗"
+        value={query}
+        onChange={event => setQuery(event.target.value)}
+        required
       />
-      <button
-        onClick={submit}
-        disabled={isPending || !q.trim()}
-        style={{
-          padding: '10px 22px',
-          borderRadius: '8px',
-          border: 'none',
-          background: 'var(--tx-0)',
-          color: 'white',
-          fontSize: '13px',
-          fontWeight: 600,
-          letterSpacing: '0.15em',
-          cursor: q.trim() ? 'pointer' : 'not-allowed',
-          opacity: q.trim() ? 1 : 0.5,
-        }}
-      >
-        {isPending ? '…' : '搜索'}
+      <button type="submit" disabled={isPending || !query.trim()} aria-busy={isPending}>
+        {isPending ? '搜索中' : '搜索'}
       </button>
-    </div>
+    </form>
   );
 }

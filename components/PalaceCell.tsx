@@ -1,8 +1,8 @@
 'use client';
-import { motion } from 'framer-motion';
 import type { Palace, Star } from '@/lib/ziwei/types';
 import { STEMS, BRANCHES } from '@/lib/ziwei/constants';
 import clsx from 'clsx';
+import styles from './ChartBoard.module.css';
 
 interface PalaceCellProps {
   palace: Palace;
@@ -10,7 +10,6 @@ interface PalaceCellProps {
   onStarClick?: (star: Star) => void;
   isSelected?: boolean;
   isSanFang?: boolean;
-  delay?: number;
   /** 叠加四化：星名 → 四化类型（'禄'/'权'/'科'/'忌'） */
   overlayStarSiHua?: Record<string, string>;
   /** 叠加标签：'年'（流年）或 '限'（大限） */
@@ -54,7 +53,7 @@ const SiHuaBadge = ({
 };
 
 export default function PalaceCell({
-  palace, onClick, onStarClick, isSelected, isSanFang, delay = 0,
+  palace, onClick, onStarClick, isSelected, isSanFang,
   overlayStarSiHua, overlayLabel, onSiHuaClick,
 }: PalaceCellProps) {
   const { branch, stem, name, stars, daXianAge, isCurrentDaXian, isMingGong, isShenGong } = palace;
@@ -65,32 +64,30 @@ export default function PalaceCell({
   const shaStars = stars.filter(s => s.type === 'sha');
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.92 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.35, delay, ease: 'easeOut' }}
+    <div
       onClick={onClick}
-      className="relative flex flex-col p-1.5 cursor-pointer transition-all duration-200 h-full"
+      className={clsx(styles.palace, 'relative flex flex-col p-1.5 h-full', onClick && 'cursor-pointer')}
       style={{
         minHeight: '90px',
-        background: isCurrentDaXian
-          ? 'rgba(147,51,234,0.08)'
-          : isSelected
-          ? 'rgba(37,99,235,0.18)'
+        background: isSelected
+          ? 'var(--t-surface)'
           : isSanFang
-          ? 'rgba(37,99,235,0.09)'
+          ? 'var(--ac-bg)'
+          : isCurrentDaXian
+          ? 'rgba(147,51,234,0.08)'
           : isMingGong
           ? 'rgba(212,168,67,0.04)'
           : 'var(--t-bg)',
-        boxShadow: isCurrentDaXian
-          ? 'inset 3px 0 0 rgba(147,51,234,0.5)'
-          : isSelected
-          ? 'inset 0 0 0 1.5px rgba(37,99,235,0.7)'
+        boxShadow: isSelected
+          ? 'inset 0 0 0 1.5px var(--tx-2)'
           : isSanFang
-          ? 'inset 0 0 0 1px rgba(37,99,235,0.4)'
+          ? 'inset 0 0 0 1px var(--bdr-heavy)'
+          : isCurrentDaXian
+          ? 'inset 3px 0 0 rgba(147,51,234,0.5)'
           : 'none',
       }}
     >
+      {onClick && <button type="button" className={styles.palaceControl} aria-label={`${name} ${ganzhi}`} aria-pressed={Boolean(isSelected)} />}
       {/* 大限年龄 */}
       {daXianAge && (
         <div className={clsx(
@@ -133,11 +130,11 @@ export default function PalaceCell({
           return (
             <div
               key={star.name}
-              className="flex items-center"
-              onClick={e => { e.stopPropagation(); onStarClick?.(star); }}
+              className={clsx('flex items-center', (onStarClick || onSiHuaClick) && 'relative')}
+              onClick={onStarClick && (e => { e.stopPropagation(); onStarClick(star); })}
             >
               <span className={clsx(
-                'text-[13px] leading-tight font-bold tracking-tight cursor-pointer hover:brightness-125 transition-all',
+                'text-[13px] leading-tight font-bold tracking-tight',
                 star.brightness === 'bright' ? 'text-amber-300' : star.brightness === 'dim' ? 'text-amber-700/80' : 'text-amber-500',
               )}>
                 {star.name}
@@ -148,10 +145,10 @@ export default function PalaceCell({
                   siHua={overlaySiHua}
                   overlay
                   label={overlayLabel}
-                  onClick={e => {
+                  onClick={onSiHuaClick && (e => {
                     e.stopPropagation();
-                    onSiHuaClick?.(star.name, overlaySiHua);
-                  }}
+                    onSiHuaClick(star.name, overlaySiHua);
+                  })}
                 />
               )}
             </div>
@@ -165,7 +162,7 @@ export default function PalaceCell({
           {luckyStars.map(s => {
             const overlaySiHua = overlayStarSiHua?.[s.name];
             return (
-              <span key={s.name} className="inline-flex items-center text-[9px] text-sky-500/70 leading-tight">
+              <span key={s.name} className={clsx('inline-flex items-center text-[9px] text-sky-500/70 leading-tight', onSiHuaClick && 'relative')}>
                 {s.name}
                 {s.siHua && <SiHuaBadge siHua={s.siHua} />}
                 {overlaySiHua && (
@@ -173,10 +170,10 @@ export default function PalaceCell({
                     siHua={overlaySiHua}
                     overlay
                     label={overlayLabel}
-                    onClick={e => {
+                    onClick={onSiHuaClick && (e => {
                       e.stopPropagation();
-                      onSiHuaClick?.(s.name, overlaySiHua);
-                    }}
+                      onSiHuaClick(s.name, overlaySiHua);
+                    })}
                   />
                 )}
               </span>
@@ -196,6 +193,6 @@ export default function PalaceCell({
         </div>
       )}
 
-    </motion.div>
+    </div>
   );
 }

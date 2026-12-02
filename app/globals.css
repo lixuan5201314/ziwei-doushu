@@ -70,6 +70,9 @@
   --radius-1: 4px;
   --radius-2: 8px;
   --radius-3: 12px;
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --ease-out: cubic-bezier(.2, .7, .3, 1);
 
   /* 命盘组件兼容变量 */
   --t-bg: var(--bg-card);
@@ -209,7 +212,7 @@ button, input, select, textarea { font: inherit; }
   padding: 12px 28px;
   border-radius: var(--r-pill);
   background: var(--ac);
-  color: white;
+  color: var(--bg-0);
   font-size: 14px;
   font-weight: 500;
   letter-spacing: 0.02em;
@@ -448,3 +451,16 @@ button, input, select, textarea { font: inherit; }
    select 本身是半透明底 + 浅色字，Windows 上原生下拉列表是白底，浅灰字配白底看不清（#14） */
 [data-theme="dark"] select { color-scheme: dark; }
 [data-theme="dark"] select option { background-color: var(--bg-2); color: var(--tx-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  :root { --motion-fast: 0s; --motion-normal: 0s; }
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
+  }
+  .btn-primary:active, .btn-accent:active { transform: none; }
+}
