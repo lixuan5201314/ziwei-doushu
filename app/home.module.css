@@ -35,6 +35,7 @@
 .stats div { display: flex; align-items: baseline; gap: var(--space-2); }
 .stats dt { color: var(--tx-0); font-size: 20px; font-weight: 650; }
 .stats dd { margin: 0; color: var(--tx-3); font-size: 12px; }
+.heroVisual { display: grid; gap: var(--space-3); }
 .processPanel { border: 1px solid var(--bdr-med); border-radius: var(--radius-3); background: var(--bg-card); }
 .panelHeader { display: flex; justify-content: space-between; padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--bdr); color: var(--tx-3); font-size: 12px; }
 .panelHeader span:first-child { color: var(--tx-1); font-weight: 650; }
@@ -84,7 +85,7 @@
 
 @media (max-width: 900px) {
   .hero { min-height: auto; grid-template-columns: 1fr; gap: var(--space-10); padding-block: var(--space-10); }
-  .processPanel { max-width: 620px; }
+  .heroVisual { width: min(100%, 480px); }
   .toolGrid { grid-template-columns: repeat(2, 1fr); }
   .toolCard:nth-child(2) { border-right: 0; }
   .toolCard:nth-child(-n+2) { border-bottom: 1px solid var(--bdr); }

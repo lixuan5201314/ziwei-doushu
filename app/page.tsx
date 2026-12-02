@@ -3,6 +3,7 @@
 import Link, { useLinkStatus } from 'next/link';
 import { useTheme } from '@/components/ThemeProvider';
 import AccountMenu from '@/components/AccountMenu';
+import HeroDiagram from './HeroDiagram';
 import styles from './home.module.css';
 
 type IconName = 'arrow' | 'book' | 'calendar' | 'chart' | 'chevron' | 'compare' | 'moon' | 'search' | 'sun';
@@ -75,14 +76,17 @@ export default function HomePage() {
             <div className={styles.actions}><ToolLink className={styles.primaryButton} href="/chart">开始排盘 <Icon name="arrow" /></ToolLink><ToolLink className={styles.secondaryButton} href="/library">查阅古籍</ToolLink></div>
             <dl className={styles.stats}><div><dt>14</dt><dd>主星</dd></div><div><dt>12</dt><dd>宫位</dd></div><div><dt>4</dt><dd>四化</dd></div></dl>
           </div>
-          <div className={styles.processPanel} aria-label="排盘流程">
-            <div className={styles.panelHeader}><span>排盘流程</span><span>约 2 分钟</span></div>
-            <ol className={styles.steps}>
-              <li><span className={styles.stepNumber}>01</span><div><strong>填写出生信息</strong><p>日期、时间、地点与性别</p></div></li>
-              <li><span className={styles.stepNumber}>02</span><div><strong>生成完整命盘</strong><p>十二宫、星曜与四化信息</p></div></li>
-              <li><span className={styles.stepNumber}>03</span><div><strong>查看结构说明</strong><p>结合宫位关系逐项研读</p></div></li>
-            </ol>
-            <ToolLink className={styles.panelLink} href="/chart">进入排盘工具 <Icon name="chevron" size={16} /></ToolLink>
+          <div className={styles.heroVisual}>
+            <HeroDiagram />
+            <div className={styles.processPanel} aria-label="排盘流程">
+              <div className={styles.panelHeader}><span>排盘流程</span><span>约 2 分钟</span></div>
+              <ol className={styles.steps}>
+                <li><span className={styles.stepNumber}>01</span><div><strong>填写出生信息</strong><p>日期、时间、地点与性别</p></div></li>
+                <li><span className={styles.stepNumber}>02</span><div><strong>生成完整命盘</strong><p>十二宫、星曜与四化信息</p></div></li>
+                <li><span className={styles.stepNumber}>03</span><div><strong>查看结构说明</strong><p>结合宫位关系逐项研读</p></div></li>
+              </ol>
+              <ToolLink className={styles.panelLink} href="/chart">进入排盘工具 <Icon name="chevron" size={16} /></ToolLink>
+            </div>
           </div>
         </section>
 
