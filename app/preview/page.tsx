@@ -12,7 +12,7 @@ export default function PreviewPage() {
     <>
       <ScrollIntro key={replayKey} onComplete={() => setDone(true)} />
       {done && (
-        <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '48px 24px', background: 'var(--bg-0)', color: 'var(--tx-1)' }}>
+        <main style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '48px 24px', color: 'var(--tx-1)' }}>
           <section style={{ width: 'min(560px, 100%)', border: '1px solid var(--bdr-med)', borderRadius: 'var(--radius-3)', padding: 'clamp(28px, 6vw, 48px)', background: 'var(--bg-card)' }}>
             <p style={{ margin: '0 0 8px', color: 'var(--tx-3)', fontSize: '11px', fontWeight: 650, letterSpacing: '.12em' }}>开场预览</p>
             <h1 style={{ margin: 0, color: 'var(--tx-0)', fontFamily: "ui-serif, 'Songti SC', serif", fontSize: '40px', fontWeight: 600 }}>简洁的品牌进入页</h1>

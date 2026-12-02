@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react';
-import styles from './HeroDiagram.module.css';
+import styles from './SiteBackdrop.module.css';
 
-const WIDTH = 440;
-const HEIGHT = 220;
+const WIDTH = 246;
+const HEIGHT = 169;
 
 const stars = [
   { name: '摇光', x: 22, y: 143 },
@@ -16,19 +15,13 @@ const stars = [
 
 const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3]];
 
-// 后天八卦，北朝上，顺时针。每卦从上爻到初爻，0 表示阴爻。
-const trigrams = [
-  ['坎', '010'], ['艮', '100'], ['震', '001'], ['巽', '110'],
-  ['离', '101'], ['坤', '000'], ['兑', '011'], ['乾', '111'],
-] as const;
-
 function percent(value: number, total: number) {
   return `${Number((value / total * 100).toFixed(2))}%`;
 }
 
-export default function HeroDiagram() {
+export default function SiteBackdrop() {
   return (
-    <div className={styles.diagram} aria-hidden="true">
+    <div className={styles.backdrop} data-site-backdrop="" aria-hidden="true">
       <div className={styles.dipper}>
         {edges.map(([from, to]) => {
           const start = stars[from];
@@ -55,30 +48,7 @@ export default function HeroDiagram() {
           />
         ))}
       </div>
-      <div className={styles.bagua}>
-        <div className={styles.taiji}>
-          <span className={styles.lightLobe} />
-          <span className={styles.darkLobe} />
-        </div>
-        {trigrams.map(([name, lines], index) => {
-          const angle = index * Math.PI / 4;
-          return (
-            <div
-              key={name}
-              className={styles.trigram}
-              style={{
-                left: percent(50 + 38 * Math.sin(angle), 100),
-                top: percent(50 - 38 * Math.cos(angle), 100),
-                '--angle': `${index * 45}deg`,
-              } as CSSProperties}
-            >
-              {[...lines].map((line, row) => (
-                <span key={row} className={line === '1' ? styles.yang : styles.yin} />
-              ))}
-            </div>
-          );
-        })}
-      </div>
+      <div className={styles.bagua} />
     </div>
   );
 }

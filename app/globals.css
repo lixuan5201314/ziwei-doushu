@@ -128,6 +128,7 @@ html {
 }
 
 body {
+  isolation: isolate;
   background: var(--bg-0);
   color: var(--tx-1);
   font-family: var(--font);

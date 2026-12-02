@@ -1,0 +1,94 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background-color: #f5f4ef;
+  --cut: #aba99e;
+  --lip: #faf9f5;
+}
+
+.backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('/art/stone-grain.webp') repeat;
+  mix-blend-mode: multiply;
+  opacity: .56;
+}
+
+.bagua {
+  position: absolute;
+  width: clamp(650px, 78vw, 1500px);
+  aspect-ratio: 1;
+  left: 86%;
+  top: 64%;
+  transform: translate(-50%, -50%) rotate(-12deg);
+  background: url('/art/bagua-relief.webp') center / contain no-repeat;
+}
+
+.dipper {
+  position: absolute;
+  top: clamp(-54px, -3vw, -18px);
+  left: 17%;
+  width: clamp(380px, 33vw, 630px);
+  aspect-ratio: 246 / 169;
+  transform: rotate(-12deg);
+}
+
+.dipper::before,
+.dipper::after {
+  content: '';
+  position: absolute;
+  width: 162%;
+  aspect-ratio: 1;
+  left: -84%;
+  bottom: -14%;
+  border: 1px solid var(--cut);
+  border-radius: 50%;
+  box-shadow: 1px 1px var(--lip);
+  opacity: .42;
+}
+
+.dipper::after { width: 166%; }
+
+.link {
+  position: absolute;
+  height: 2px;
+  background: var(--cut);
+  box-shadow: 0 1px var(--lip);
+  transform-origin: left center;
+  opacity: .68;
+}
+
+.star {
+  position: absolute;
+  width: clamp(8px, .85vw, 14px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 2px solid var(--cut);
+  border-radius: 50%;
+  background: var(--lip);
+  box-shadow: inset 1px 1px 1px var(--cut), 1px 1px var(--lip);
+}
+
+:global([data-theme="dark"]) .backdrop {
+  background-color: #222321;
+  --cut: #53554f;
+  --lip: #191a18;
+}
+
+:global([data-theme="dark"]) .bagua {
+  filter: invert(1) grayscale(1) brightness(1.32);
+}
+
+@media (max-width: 780px) {
+  .bagua { left: 98%; top: 63%; width: clamp(510px, 102vw, 780px); }
+  .dipper { left: auto; right: 2%; top: 64px; width: clamp(158px, 42vw, 320px); }
+}
+
+@media print, (forced-colors: active) {
+  .backdrop { display: none; }
+}

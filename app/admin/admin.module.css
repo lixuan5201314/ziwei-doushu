@@ -1,4 +1,4 @@
-.page { min-height: 100vh; display: grid; grid-template-columns: 220px minmax(0, 1fr); background: var(--bg-0); }
+.page { min-height: 100vh; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; padding: var(--space-6); border-right: 1px solid var(--bdr); background: var(--bg-card); }
 .brand { color: var(--tx-0); font-size: 15px; font-weight: 700; text-decoration: none; }
 .sidebar nav { display: grid; gap: var(--space-1); margin-top: var(--space-10); }
