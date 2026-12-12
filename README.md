@@ -412,11 +412,6 @@ npm test            # 排盘引擎回归（768 盘 × 紫微铁律、夏令时�
 
 ---
 
-## 十、关于与联系
-
-### 项目理念
-
-见本页开头。想自己搭？代码都在这里，拿去用。嫌麻烦？来 [metisziwei.com](https://metisziwei.com/?from=gh-readme) 直接用。
 
 ### 技术栈
 
@@ -426,8 +421,4 @@ npm test            # 排盘引擎回归（768 盘 × 紫微铁律、夏令时�
 - **排盘**：基于 [iztro](https://github.com/SylarLong/iztro) + lunar-javascript
 - **动画**：Framer Motion
 
-### 联系
 
-- 线上平台：[metisziwei.com](https://metisziwei.com/?from=gh-readme)（已完成 ICP 备案：渝ICP备2026013379号-1）
-- 提问题、提修复：见 [CONTRIBUTING.md](./CONTRIBUTING.md)；使用交流请到 [讨论区](https://github.com/Renhuai123/ziwei-doushu/discussions)
-- 💕 发财的小手点一下：小红书 / 抖音 / 闲鱼 / X 关注 **王多鱼AI**，第一时间看上线 + 解锁更多紫微干货～
