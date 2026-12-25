@@ -63,7 +63,7 @@ export function searchClassics(query: string, limit = 30): SearchHit[] {
 
   const hits: SearchHit[] = [];
   for (const book of ALL_BOOKS) {
-    for (const chapter of book.chapters) {
+    for (const [chapterIdx, chapter] of book.chapters.entries()) {
       for (const p of chapter.paragraphs) {
         const idx = p.text.indexOf(q);
         if (idx < 0) continue;
@@ -84,6 +84,7 @@ export function searchClassics(query: string, limit = 30): SearchHit[] {
         hits.push({
           bookSlug: book.slug,
           bookTitle: book.title,
+          chapterIdx,
           chapterTitle: chapter.title,
           paragraphId: p.id,
           snippet,

@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { readAnalysisStream } from './readAnalysisStream';
 import type { ZiweiChart, Palace } from '@/lib/ziwei/types';
 import type { TimeView } from './TimeNav';
 
@@ -138,6 +139,7 @@ const PALACE_ROLES: Record<string, string> = {
   '疾厄宫': '身体健康、意外',
   '迁移宫': '外出机遇、人际格局',
   '交友宫': '朋友圈、贵人、小人',
+  '仆役宫': '朋友圈、贵人、小人',
   '官禄宫': '事业成就、社会地位',
   '田宅宫': '不动产、家庭环境',
   '福德宫': '精神享受、内心福分',
@@ -188,15 +190,13 @@ export default function InsightPanel({ chart, selectedPalace, selectedSiHua }: I
   const [loading, setLoading] = useState(false);
   const [activeTopic, setActiveTopic] = useState<string>('overview');
   const messagesRef = useRef<Message[]>([]); // always-current copy for closures
-  const loadingRef = useRef(false);
-  const autoLoaded = useRef(false);
+  const activeRequest = useRef<AbortController | null>(null);
   const lastPalaceBranch = useRef<number | undefined>(undefined);
   const lastSiHuaKey = useRef<string | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Keep refs in sync
   useEffect(() => { messagesRef.current = messages; }, [messages]);
-  useEffect(() => { loadingRef.current = loading; }, [loading]);
 
   // Auto-scroll
   useEffect(() => {
@@ -207,26 +207,37 @@ export default function InsightPanel({ chart, selectedPalace, selectedSiHua }: I
 
   // Auto-generate 命格总览 on mount
   useEffect(() => {
-    if (autoLoaded.current) return;
-    autoLoaded.current = true;
-    sendMessage(TOPIC_PROMPTS.overview, true);
+    // Avoid submitting a duplicate overview during Strict Mode's mount check.
+    let mounted = true;
+    queueMicrotask(() => {
+      if (mounted) sendMessage(TOPIC_PROMPTS.overview, true);
+    });
+    return () => {
+      mounted = false;
+      activeRequest.current?.abort();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Inject palace analysis when palace selected
   useEffect(() => {
-    if (!selectedPalace || selectedPalace.branch === lastPalaceBranch.current) return;
+    if (!selectedPalace) {
+      lastPalaceBranch.current = undefined;
+      return;
+    }
+    if (loading || activeRequest.current || selectedPalace.branch === lastPalaceBranch.current) return;
     lastPalaceBranch.current = selectedPalace.branch;
 
     const majorStars = selectedPalace.stars.filter(s => s.type === 'major');
     const starDesc = majorStars.length > 0
       ? majorStars.map(s => `${s.name}${s.siHua ? '化' + s.siHua : ''}`).join('、')
       : '空宫（借对宫）';
-    const role = PALACE_ROLES[selectedPalace.name] ?? '';
+    const palaceName = selectedPalace.name.endsWith('宫') ? selectedPalace.name : selectedPalace.name + '宫';
+    const role = PALACE_ROLES[palaceName] ?? '';
 
-    const prompt = `请重点分析【${selectedPalace.name}】（主管：${role}），该宫主星为${starDesc}，按以下结构输出：
+    const prompt = `请重点分析【${palaceName}】（主管：${role}），该宫主星为${starDesc}，按以下结构输出：
 
 **【宫位定性】**
-${selectedPalace.name}在命盘中的意义，以及这种星曜配置的整体判断。
+${palaceName}在命盘中的意义，以及这种星曜配置的整体判断。
 
 **【主星解读】**
 主星在此宫的倪海厦体系解读，引用具体观点。
@@ -238,7 +249,7 @@ ${selectedPalace.name}在命盘中的意义，以及这种星曜配置的整体�
 基于此宫的具体建议。`;
 
     sendMessage(prompt, true);
-  }, [selectedPalace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedPalace, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 注入四化飞化分析
   useEffect(() => {
@@ -274,12 +285,26 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
     sendMessage(prompt, true);
   }, [selectedSiHua]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const streamResponse = async (apiMessages: { role: 'user' | 'assistant'; content: string }[]) => {
+  const sendMessage = async (text: string, hidden = false) => {
+    if (!text.trim() || activeRequest.current) return;
+    const request = new AbortController();
+    activeRequest.current = request;
+    const userMsg: Message = { role: 'user', content: text, hidden };
+    const history = [...messagesRef.current, userMsg];
+    const apiMessages = history.slice(-20).map(({ role, content }) => ({ role, content }));
+    const showAnswer = (content: string) => {
+      if (!request.signal.aborted) setMessages([...history, { role: 'assistant', content }]);
+    };
+    let answer = '';
+    showAnswer('');
+    if (!hidden) setInput('');
+    setLoading(true);
     try {
       const res = await fetch('/api/interpret', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chart, messages: apiMessages }),
+        signal: request.signal,
       });
       if (!res.ok) {
         let detail = '';
@@ -291,59 +316,21 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
       }
       if (!res.body) throw new Error('无响应流');
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let assistantText = '';
-
-      setMessages(prev => [...prev, { role: 'assistant', content: '' }]);
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        for (const line of chunk.split('\n')) {
-          if (!line.startsWith('data: ')) continue;
-          const data = line.slice(6);
-          if (data === '[DONE]') break;
-          try {
-            const delta = JSON.parse(data).delta?.text ?? '';
-            assistantText += delta;
-            setMessages(prev => {
-              const updated = [...prev];
-              updated[updated.length - 1] = { role: 'assistant', content: assistantText };
-              return updated;
-            });
-          } catch { /* skip */ }
-        }
-      }
+      await readAnalysisStream(res.body, (content) => {
+        answer = content;
+        showAnswer(content);
+      });
     } catch (e) {
       const msg = e instanceof Error && e.message ? e.message : '解读失败，请稍后重试。';
-      setMessages(prev => [...prev, { role: 'assistant', content: msg }]);
+      showAnswer(answer ? `${answer}\n\n${msg}` : msg);
     } finally {
-      setLoading(false);
-      loadingRef.current = false;
+      activeRequest.current = null;
+      if (!request.signal.aborted) setLoading(false);
     }
   };
 
-  const sendMessage = (text: string, hidden = false) => {
-    if (!text.trim() || loadingRef.current) return;
-    loadingRef.current = true;
-    setLoading(true);
-
-    const userMsg: Message = { role: 'user', content: text, hidden };
-    // Capture current messages synchronously via ref (avoids stale closure)
-    const apiMessages = [...messagesRef.current, userMsg].map(m => ({
-      role: m.role,
-      content: m.content,
-    }));
-
-    setMessages(prev => [...prev, userMsg]);
-    setInput('');
-    streamResponse(apiMessages);
-  };
-
   const handleTopicClick = (topicKey: string) => {
-    if (loadingRef.current) return;
+    if (activeRequest.current) return;
     setActiveTopic(topicKey);
     sendMessage(TOPIC_PROMPTS[topicKey], true);
   };
@@ -443,7 +430,7 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
             type="text"
             value={input}
             onChange={e => setInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && !e.shiftKey && handleSend()}
+            onKeyDown={e => e.key === 'Enter' && !e.nativeEvent.isComposing && !e.shiftKey && handleSend()}
             placeholder="继续追问，如：今年适合换工作吗？"
             disabled={loading}
             className="flex-1 rounded-lg px-3 py-2 text-[11px] focus:outline-none transition-colors"

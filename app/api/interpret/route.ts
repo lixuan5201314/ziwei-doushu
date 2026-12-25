@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/session';
+import { isAnalysisChart, palaceLabel } from '@/lib/ziwei/analysis-input';
 import { isSameOrigin } from '@/lib/auth/validation';
 import { auditedAnalysisStream, withAnalysisAudit, type AnalysisAudit } from '@/lib/auth/query-audit';
 import { STEMS, BRANCHES } from '@/lib/ziwei/constants';
@@ -23,8 +24,6 @@ const SYSTEM_PROMPT = `你是紫微斗数命理分析师，严格依据倪海厦
 
 /** 把命盘结构化成紧凑文本，供模型理解 */
 function serializeChart(chart: ZiweiChart): string {
-  if (!chart || !Array.isArray(chart.palaces)) return '（无命盘数据）';
-
   const b = chart.birthInfo ?? ({} as ZiweiChart['birthInfo']);
   const li = chart.lunarInfo ?? ({} as ZiweiChart['lunarInfo']);
   const lines: string[] = [];
@@ -41,7 +40,7 @@ function serializeChart(chart: ZiweiChart): string {
 
   const cd = chart.daXians?.[chart.currentDaXianIndex];
   if (cd) {
-    lines.push(`当前大限：${cd.startAge}-${cd.endAge}岁 · ${cd.palaceName}宫`);
+    lines.push(`当前大限：${cd.startAge}-${cd.endAge}岁 · ${palaceLabel(cd.palaceName)}`);
     if (cd.siHua) {
       lines.push(`大限四化：禄=${cd.siHua.lu} 权=${cd.siHua.quan} 科=${cd.siHua.ke} 忌=${cd.siHua.ji}`);
     }
@@ -68,10 +67,10 @@ function serializeChart(chart: ZiweiChart): string {
       })
       .join(' ');
 
-    let line = `${gan}${zhi}【${p.name}宫】${tags.length ? '（' + tags.join('/') + '）' : ''}：${stars || '（空宫）'}`;
+    let line = `${gan}${zhi}【${palaceLabel(p.name)}】${tags.length ? '（' + tags.join('/') + '）' : ''}：${stars || '（空宫）'}`;
 
     if (p.isEmpty && p.borrowedFromName) {
-      line += `　空宫，借对宫${p.borrowedFromName}宫的星：${(p.borrowedStars ?? []).join(' ')}`;
+      line += `　空宫，借对宫${palaceLabel(p.borrowedFromName)}的星：${(p.borrowedStars ?? []).join(' ')}`;
     }
     if (p.selfSihua?.length) {
       line += `　自化：${p.selfSihua.map((s) => s.starName + '化' + s.siHua).join('、')}`;
@@ -108,14 +107,8 @@ async function analyze(req: NextRequest, audit: AnalysisAudit) {
       ? process.env.MIMO_MODEL || 'mimo'
       : process.env.DEEPSEEK_MODEL || 'deepseek-chat';
 
-  if (!apiKey) {
-    return new Response(
-      JSON.stringify({
-        error: 'missing-api-key',
-        message: '未配置 API Key。请在 .env.local 中设置 DEEPSEEK_API_KEY 后重启服务。',
-      }),
-      { status: 500, headers: { 'Content-Type': 'application/json; charset=utf-8' } }
-    );
+  if (!apiKey || !baseUrl) {
+    return Response.json({ error: 'missing-api-key', message: 'AI 服务尚未配置，请联系管理员' }, { status: 503 });
   }
 
   // ── 2. 解析请求 ──
@@ -134,16 +127,17 @@ async function analyze(req: NextRequest, audit: AnalysisAudit) {
   }
 
   const history = Array.isArray(body?.messages) ? body.messages : [];
-  if (history.length === 0) {
+  if (history.length === 0 || history.some(m => typeof m?.content !== 'string')) {
     return new Response(JSON.stringify({ error: 'empty-messages' }), {
       status: 400,
       headers: { 'Content-Type': 'application/json; charset=utf-8' },
     });
   }
-  if (body.retainDetails !== false) audit.setBirths(body.chart?.birthInfo);
+  if (!isAnalysisChart(body.chart)) return Response.json({ message: '命盘数据不完整' }, { status: 400 });
+  if (body.retainDetails !== false) audit.setBirths(body.chart.birthInfo);
 
   // ── 3. 组装 messages ──
-  const chartText = serializeChart(body.chart as ZiweiChart);
+  const chartText = serializeChart(body.chart);
   const systemContent = `${SYSTEM_PROMPT}
 
 以下是当前命盘的排盘数据，回答时必须严格基于这份数据，不要臆造未出现的星曜或宫位：
@@ -191,7 +185,7 @@ ${chartText}`;
     console.error('[interpret] upstream error', upstream.status, errText.slice(0, 500));
     const msg =
       upstream.status === 401
-        ? 'API Key 无效或已失效，请检查 .env.local 中的 DEEPSEEK_API_KEY。'
+        ? 'AI 服务凭证无效，请联系管理员。'
         : upstream.status === 402
           ? 'AI 账户余额不足。'
           : upstream.status === 429

@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from 'react';
 import BirthForm, { type BirthFormState } from '@/components/BirthForm';
 import ChartBoard from '@/components/ChartBoard';
 import ChartDownloads from './ChartDownloads';
-import InsightPanel from '@/components/InsightPanel';
-import { generateChart } from '@/lib/ziwei/algorithm';
+import dynamic from 'next/dynamic';
 import { formToBirthInfo, getBirthTime } from '@/lib/ziwei/share';
 import { BRANCHES } from '@/lib/ziwei/constants';
 import type { BirthInfo, ZiweiChart, Palace } from '@/lib/ziwei/types';
 import Link from 'next/link';
 import styles from './chart.module.css';
+
+const InsightPanel = dynamic(() => import('@/components/InsightPanel'), {
+  loading: () => <p role="status">正在加载解读…</p>,
+});
 
 interface SavedChartItem {
   id: string;
@@ -18,16 +21,6 @@ interface SavedChartItem {
   updatedAt: string;
 }
 
-/**
- * 命盘页 —— 开源版「排盘引擎 Demo」
- *
- * 这是一个最小可运行示例：用本仓库的排盘引擎 generateChart() 配合基础 UI
- * 组件，渲染一张完整紫微命盘 + 基础解读，并支持本命 / 大限 / 流年切换。
- *
- * 说明：线上商业版的完整交互界面（重设计的新 UI、AI 流式解读、合盘、分享
- * 卡片等）不在开源范围内；但排盘内核——安星算法、四化、格局识别、古籍库——
- * 完全开放（见 lib/ziwei/*），可自由二次开发出你自己的界面。
- */
 export default function ChartPage() {
   const [chart, setChart] = useState<ZiweiChart | null>(null);
   const [selectedPalace, setSelectedPalace] = useState<Palace | null>(null);
@@ -37,35 +30,57 @@ export default function ChartPage() {
   const returningToForm = useRef(false);
   const [savedCharts, setSavedCharts] = useState<SavedChartItem[]>([]);
   const [savedLoading, setSavedLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [deleting, setDeleting] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
-    void fetch('/api/charts', { cache: 'no-store' })
-      .then(async (response) => ({ response, result: await response.json() }))
-      .then(({ response, result }) => { if (active && response.ok) setSavedCharts(result.charts); })
-      .catch(() => { if (active) setSaveMessage('保存记录暂时无法加载'); })
-      .finally(() => { if (active) setSavedLoading(false); });
-    return () => { active = false; };
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    void fetch('/api/charts', { cache: 'no-store', signal: controller.signal })
+      .then(async (response) => {
+        const result = await response.json();
+        if (!active) return;
+        if (!response.ok || !Array.isArray(result.charts)) {
+          setLoadError(result.message || '保存记录暂时无法加载');
+          return;
+        }
+        // A save can finish before the initial list request returns.
+        setSavedCharts((items) => {
+          const known = new Set(items.map((item) => item.id));
+          return [...items, ...result.charts.filter((item: SavedChartItem) => !known.has(item.id))].slice(0, 50);
+        });
+      })
+      .catch(() => { if (active) setLoadError('保存记录暂时无法加载，请刷新重试'); })
+      .finally(() => {
+        window.clearTimeout(timeout);
+        if (active) setSavedLoading(false);
+      });
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, []);
 
-  const loadSavedChart = (item: SavedChartItem) => {
-    setCurrentForm(item.birthData);
-    setChart(generateChart(formToBirthInfo(item.birthData)));
-    setSaveMessage(`已载入：${item.label}`);
-  };
-
-  const startChart = (birth: BirthInfo) => {
+  const startChart = async (birth: BirthInfo, form: BirthFormState, label?: string) => {
+    if (generating) return;
+    setGenerating(true);
     let result: ZiweiChart | undefined;
     try {
+      const { generateChart } = await import('@/lib/ziwei/algorithm');
       result = generateChart(birth);
+      setCurrentForm(form);
       setChart(result);
-      setSaveMessage('');
+      setSaveMessage(label ? `已载入：${label}` : '');
     } catch {
-      setSaveMessage('命盘生成失败，请检查出生资料后重试。');
+      setSaveMessage('命盘生成失败，请检查网络和出生资料后重试。');
     } finally {
+      setGenerating(false);
       const summary = result && `${result.wuxingJuName} · 命宫在${BRANCHES[result.mingGongBranch]} · 身宫在${BRANCHES[result.shenGongBranch]}`;
       const { name: _name, longitude: _longitude, ...birthDetails } = birth;
       void fetch('/api/query-records', {
@@ -82,10 +97,21 @@ export default function ChartPage() {
   };
 
   const deleteSaved = async (id: string) => {
-    if (!window.confirm('确认删除这条保存记录吗？')) return;
-    const response = await fetch(`/api/charts/${id}`, { method: 'DELETE' });
-    if (response.ok) setSavedCharts((items) => items.filter((item) => item.id !== id));
-    else setSaveMessage((await response.json()).message || '删除失败');
+    if (deleting || !window.confirm('确认删除这条保存记录吗？')) return;
+    setDeleting(id);
+    setSaveMessage('');
+    try {
+      const response = await fetch(`/api/charts/${id}`, { method: 'DELETE', signal: AbortSignal.timeout(15_000) });
+      if (response.ok || response.status === 404) {
+        setSavedCharts((items) => items.filter((item) => item.id !== id));
+      } else {
+        setSaveMessage((await response.json()).message || '删除失败');
+      }
+    } catch {
+      setSaveMessage('未能确认删除，请刷新后查看保存记录');
+    } finally {
+      setDeleting('');
+    }
   };
 
   const saveCurrentChart = async () => {
@@ -102,7 +128,7 @@ export default function ChartPage() {
       const result = await response.json() as { chart?: SavedChartItem; message?: string };
       if (response.ok && result.chart) {
         const savedChart = result.chart;
-        setSavedCharts((items) => [savedChart, ...items].slice(0, 50));
+        setSavedCharts((items) => [savedChart, ...items.filter((item) => item.id !== savedChart.id)].slice(0, 50));
         setSaveMessage('命盘已保存到当前账号');
       } else {
         setSaveMessage(result.message || '保存失败，请稍后重试');
@@ -137,7 +163,10 @@ export default function ChartPage() {
         </header>
         <section className={styles.savedSection}>
           <div className={styles.savedHeader}><div><p>账号记录</p><h2>已保存命盘</h2></div><span>{savedCharts.length} 条</span></div>
-          {savedLoading ? <p className={styles.savedEmpty}>正在加载</p> : savedCharts.length === 0 ? <p className={styles.savedEmpty}>还没有保存记录。生成命盘后可保存到当前账号。</p> : (
+          {loadError && <p role="alert" className={styles.savedEmpty}>{loadError}</p>}
+          {savedLoading && <p className={styles.savedEmpty}>正在加载</p>}
+          {!savedLoading && !loadError && savedCharts.length === 0 && <p className={styles.savedEmpty}>还没有保存记录。生成命盘后可保存到当前账号。</p>}
+          {!savedLoading && savedCharts.length > 0 && (
             <div className={styles.savedList}>
               {savedCharts.map((item) => {
                 const timeLabel = item.birthData.unknownTime ? '时间不详' : getBirthTime(item.birthData).corrected ? '真太阳时' : '钟表时间';
@@ -145,8 +174,8 @@ export default function ChartPage() {
                   <div className={styles.savedItem} key={item.id}>
                     <div><strong>{item.label}</strong><span>{new Date(item.updatedAt).toLocaleDateString('zh-CN')} · {timeLabel}</span></div>
                     <div>
-                      <button type="button" onClick={() => loadSavedChart(item)}>载入</button>
-                      <button className={styles.deleteButton} type="button" onClick={() => void deleteSaved(item.id)}>删除</button>
+                      <button type="button" disabled={generating || !!deleting} onClick={() => void startChart(formToBirthInfo(item.birthData), item.birthData, item.label)}>载入</button>
+                      <button className={styles.deleteButton} type="button" disabled={generating || !!deleting} onClick={() => void deleteSaved(item.id)}>{deleting === item.id ? '删除中' : '删除'}</button>
                     </div>
                   </div>
                 );
@@ -154,8 +183,8 @@ export default function ChartPage() {
             </div>
           )}
         </section>
-        {saveMessage && <p className={styles.saveMessage}>{saveMessage}</p>}
-        <BirthForm headingRef={editHeadingRef} initialData={currentForm ?? undefined} onFormSave={setCurrentForm} onSubmit={startChart} />
+        {saveMessage && <p className={styles.saveMessage} role="status">{saveMessage}</p>}
+        <BirthForm headingRef={editHeadingRef} initialData={currentForm ?? undefined} loading={generating} onSubmit={startChart} />
       </main>
     );
   }
@@ -164,7 +193,7 @@ export default function ChartPage() {
   return (
     <main ref={workspaceRef} tabIndex={-1} aria-label="命盘结果" className={styles.workspace}>
       <div className={styles.toolbar}>
-        <button type="button" onClick={() => { returningToForm.current = true; setChart(null); setSelectedPalace(null); setSaveMessage(''); }} className={styles.resetButton}>
+        <button type="button" disabled={saving} onClick={() => { returningToForm.current = true; setChart(null); setSelectedPalace(null); setSaveMessage(''); }} className={styles.resetButton}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /></svg>
           修改出生资料
         </button>

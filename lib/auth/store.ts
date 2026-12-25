@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Pool } from 'pg';
-import type { AuthUserRecord, UserRole, UserStatus } from './types';
+import { Pool, type PoolClient } from 'pg';
+import type { AuthUserRecord, PublicUser, UserRole, UserStatus } from './types';
 import { advancedSchema } from './advanced-schema.mjs';
 import type { QueryDetails, QueryFeature, QueryRecord, QueryStatus } from './query-types';
 
 type DatabaseRow = Record<string, unknown>;
+export type NewSession = { tokenHash: string; expiresAt: string };
 
 export interface SavedChartRecord {
   id: string;
@@ -42,6 +43,9 @@ function getPool() {
       connectionString: url,
       ssl: process.env.DATABASE_SSL === 'false' ? false : process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : undefined,
       max: 5,
+    });
+    globalForAuth.ziweiAuthPool.on('error', error => {
+      console.error('[auth] idle database connection closed', error.name);
     });
   }
   return globalForAuth.ziweiAuthPool;
@@ -80,7 +84,10 @@ async function ensurePostgresSchema() {
       );
       CREATE INDEX IF NOT EXISTS saved_charts_user_id_updated_at_idx ON saved_charts(user_id, updated_at DESC);
       ${advancedSchema}
-    `).then(() => undefined);
+    `).then(() => undefined).catch((error) => {
+      globalForAuth.ziweiAuthSchema = undefined;
+      throw error;
+    });
   }
   await globalForAuth.ziweiAuthSchema;
 }
@@ -137,12 +144,40 @@ function getSqlite() {
   return globalForAuth.ziweiAuthSqlite;
 }
 
-function fromRow(row: DatabaseRow): AuthUserRecord {
+async function postgresTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  await ensurePostgresSchema();
+  const client = await getPool().connect();
+  try {
+    await client.query('BEGIN');
+    const value = await work(client);
+    await client.query('COMMIT');
+    return value;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+function sqliteTransaction<T>(work: (db: DatabaseSync) => T): T {
+  const db = getSqlite();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const value = work(db);
+    db.exec('COMMIT');
+    return value;
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function publicUserFromRow(row: DatabaseRow): PublicUser {
   return {
     id: String(row.id),
     email: String(row.email),
     name: String(row.name),
-    passwordHash: String(row.password_hash),
     role: row.role as UserRole,
     isSuperAdmin: row.role === 'admin' && Boolean(row.is_super_admin),
     status: row.status as UserStatus,
@@ -150,6 +185,10 @@ function fromRow(row: DatabaseRow): AuthUserRecord {
     updatedAt: new Date(String(row.updated_at)).toISOString(),
     lastLoginAt: row.last_login_at ? new Date(String(row.last_login_at)).toISOString() : null,
   };
+}
+
+function fromRow(row: DatabaseRow): AuthUserRecord {
+  return { ...publicUserFromRow(row), passwordHash: String(row.password_hash) };
 }
 
 function savedChartFromRow(row: DatabaseRow): SavedChartRecord {
@@ -174,66 +213,86 @@ export async function findUserByEmail(email: string): Promise<AuthUserRecord | n
   return row ? fromRow(row) : null;
 }
 
-const adminMembership = 'EXISTS (SELECT 1 FROM auth_super_admins a WHERE a.user_id = u.id) AS is_super_admin';
+const publicUserColumns = `u.id, u.email, u.name, u.role, u.status, u.created_at, u.updated_at, u.last_login_at,
+  EXISTS (SELECT 1 FROM auth_super_admins a WHERE a.user_id = u.id) AS is_super_admin`;
 
-export async function findUserById(id: string): Promise<AuthUserRecord | null> {
+export async function findUserById(id: string): Promise<PublicUser | null> {
   if (usePostgres()) {
     await ensurePostgresSchema();
-    const result = await getPool().query(`SELECT u.*, ${adminMembership} FROM auth_users u WHERE u.id = $1 LIMIT 1`, [id]);
-    return result.rows[0] ? fromRow(result.rows[0]) : null;
+    const result = await getPool().query(`SELECT ${publicUserColumns} FROM auth_users u WHERE u.id = $1 LIMIT 1`, [id]);
+    return result.rows[0] ? publicUserFromRow(result.rows[0]) : null;
   }
-  const row = getSqlite().prepare(`SELECT u.*, ${adminMembership} FROM auth_users u WHERE u.id = ? LIMIT 1`).get(id) as DatabaseRow | undefined;
-  return row ? fromRow(row) : null;
+  const row = getSqlite().prepare(`SELECT ${publicUserColumns} FROM auth_users u WHERE u.id = ? LIMIT 1`).get(id) as DatabaseRow | undefined;
+  return row ? publicUserFromRow(row) : null;
 }
 
-export async function createUser(input: { email: string; name: string; passwordHash: string; role: UserRole }): Promise<AuthUserRecord> {
+// Account creation or credential revalidation and session issuance commit together.
+export async function createUser(input: Pick<AuthUserRecord, 'email' | 'name' | 'passwordHash' | 'role'>, session: NewSession): Promise<AuthUserRecord | null> {
   const now = new Date().toISOString();
-  const user: AuthUserRecord = { id: randomUUID(), email: input.email, name: input.name, passwordHash: input.passwordHash, role: input.role, isSuperAdmin: false, status: 'active', createdAt: now, updatedAt: now, lastLoginAt: null };
+  const values = [randomUUID(), input.email, input.name, input.passwordHash, input.role, now];
+  const insert = 'INSERT INTO auth_users (id, email, name, password_hash, role, status, created_at, updated_at)';
+  const conflict = 'ON CONFLICT (email) DO NOTHING RETURNING *';
   if (usePostgres()) {
     await ensurePostgresSchema();
     const result = await getPool().query(
-      `INSERT INTO auth_users (id, email, name, password_hash, role, status, created_at, updated_at, last_login_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [user.id, user.email, user.name, user.passwordHash, user.role, user.status, user.createdAt, user.updatedAt, null],
+      `WITH account AS (${insert} VALUES ($1,$2,$3,$4,$5,'active',$6,$6) ${conflict}),
+       issued AS (INSERT INTO auth_sessions (id,token_hash,user_id,expires_at,created_at)
+         SELECT $7, $8, id, $9, $6 FROM account)
+       SELECT * FROM account`,
+      [...values, randomUUID(), session.tokenHash, session.expiresAt],
     );
-    return fromRow(result.rows[0]);
-  }
-  getSqlite().prepare(`INSERT INTO auth_users (id,email,name,password_hash,role,status,created_at,updated_at,last_login_at) VALUES (?,?,?,?,?,?,?,?,?)`).run(user.id, user.email, user.name, user.passwordHash, user.role, user.status, user.createdAt, user.updatedAt, null);
-  return user;
-}
-
-export async function recordLogin(userId: string) {
-  const now = new Date().toISOString();
-  if (usePostgres()) {
-    await ensurePostgresSchema();
-    await getPool().query('UPDATE auth_users SET last_login_at = $1, updated_at = $1 WHERE id = $2', [now, userId]);
-    return;
-  }
-  getSqlite().prepare('UPDATE auth_users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(now, now, userId);
-}
-
-export async function createSession(userId: string, tokenHash: string, expiresAt: string) {
-  const id = randomUUID();
-  const createdAt = new Date().toISOString();
-  if (usePostgres()) {
-    await ensurePostgresSchema();
-    await getPool().query('DELETE FROM auth_sessions WHERE expires_at <= NOW()');
-    await getPool().query('INSERT INTO auth_sessions (id, token_hash, user_id, expires_at, created_at) VALUES ($1,$2,$3,$4,$5)', [id, tokenHash, userId, expiresAt, createdAt]);
-    return;
-  }
-  const db = getSqlite();
-  db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(new Date().toISOString());
-  db.prepare('INSERT INTO auth_sessions (id,token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?,?)').run(id, tokenHash, userId, expiresAt, createdAt);
-}
-
-export async function findUserBySessionHash(tokenHash: string): Promise<AuthUserRecord | null> {
-  if (usePostgres()) {
-    await ensurePostgresSchema();
-    const result = await getPool().query(`SELECT u.*, ${adminMembership} FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > NOW() AND u.status = 'active' LIMIT 1`, [tokenHash]);
     return result.rows[0] ? fromRow(result.rows[0]) : null;
   }
-  const row = getSqlite().prepare(`SELECT u.*, ${adminMembership} FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND u.status = 'active' LIMIT 1`).get(tokenHash, new Date().toISOString()) as DatabaseRow | undefined;
-  return row ? fromRow(row) : null;
+  return sqliteTransaction(db => {
+    const row = db.prepare(`${insert} VALUES (?,?,?,?,?,'active',?,?) ${conflict}`).get(...values, now) as DatabaseRow | undefined;
+    if (!row) return null;
+    insertSqliteSession(db, String(row.id), session, now);
+    return fromRow(row);
+  });
+}
+
+function insertSqliteSession(db: DatabaseSync, userId: string, session: NewSession, now: string) {
+  db.prepare('INSERT INTO auth_sessions (id,token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?,?)')
+    .run(randomUUID(), session.tokenHash, userId, session.expiresAt, now);
+}
+
+export async function createSession(user: AuthUserRecord, session: NewSession): Promise<AuthUserRecord | null> {
+  const now = new Date().toISOString();
+  // The conditional UPDATE serializes login with a password reset or account suspension.
+  if (usePostgres()) {
+    await ensurePostgresSchema();
+    const result = await getPool().query(
+      `WITH account AS (
+         UPDATE auth_users SET last_login_at = $1, updated_at = $1
+         WHERE id = $2 AND password_hash = $3 AND status = 'active' RETURNING *
+       ), expired AS (DELETE FROM auth_sessions WHERE expires_at <= NOW()),
+       issued AS (INSERT INTO auth_sessions (id,token_hash,user_id,expires_at,created_at)
+         SELECT $4, $5, id, $6, $1 FROM account)
+       SELECT * FROM account`,
+      [now, user.id, user.passwordHash, randomUUID(), session.tokenHash, session.expiresAt],
+    );
+    return result.rows[0] ? fromRow(result.rows[0]) : null;
+  }
+  return sqliteTransaction(db => {
+    const row = db.prepare(`UPDATE auth_users SET last_login_at = ?, updated_at = ?
+      WHERE id = ? AND password_hash = ? AND status = 'active' RETURNING *`)
+      .get(now, now, user.id, user.passwordHash) as DatabaseRow | undefined;
+    if (!row) return null;
+    db.prepare('DELETE FROM auth_sessions WHERE expires_at <= ?').run(now);
+    insertSqliteSession(db, user.id, session, now);
+    return fromRow(row);
+  });
+}
+
+export async function findUserBySessionHash(tokenHash: string): Promise<PublicUser | null> {
+  const select = `SELECT ${publicUserColumns} FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id WHERE u.status = 'active'`;
+  if (usePostgres()) {
+    await ensurePostgresSchema();
+    const result = await getPool().query(`${select} AND s.token_hash = $1 AND s.expires_at > NOW() LIMIT 1`, [tokenHash]);
+    return result.rows[0] ? publicUserFromRow(result.rows[0]) : null;
+  }
+  const row = getSqlite().prepare(`${select} AND s.token_hash = ? AND s.expires_at > ? LIMIT 1`).get(tokenHash, new Date().toISOString()) as DatabaseRow | undefined;
+  return row ? publicUserFromRow(row) : null;
 }
 
 export async function deleteSession(tokenHash: string) {
@@ -245,80 +304,52 @@ export async function deleteSession(tokenHash: string) {
   getSqlite().prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
 }
 
-export async function listUsers(search = ''): Promise<AuthUserRecord[]> {
+export async function listUsers(search = ''): Promise<PublicUser[]> {
+  const select = `SELECT ${publicUserColumns} FROM auth_users u`;
+  const order = 'ORDER BY u.created_at DESC, u.id DESC LIMIT 500';
+  const query = search.toLowerCase();
   if (usePostgres()) {
     await ensurePostgresSchema();
-    const query = `%${search}%`;
-    const result = await getPool().query(`SELECT u.*, ${adminMembership} FROM auth_users u WHERE u.email ILIKE $1 OR u.name ILIKE $1 ORDER BY u.created_at DESC LIMIT 500`, [query]);
-    return result.rows.map(fromRow);
+    const result = await getPool().query(`${select} WHERE POSITION($1 IN LOWER(u.email)) > 0 OR POSITION($1 IN LOWER(u.name)) > 0 ${order}`, [query]);
+    return result.rows.map(publicUserFromRow);
   }
-  const query = `%${search.toLowerCase()}%`;
-  const rows = getSqlite().prepare(`SELECT u.*, ${adminMembership} FROM auth_users u WHERE LOWER(u.email) LIKE ? OR LOWER(u.name) LIKE ? ORDER BY u.created_at DESC LIMIT 500`).all(query, query) as DatabaseRow[];
-  return rows.map(fromRow);
+  const rows = getSqlite().prepare(`${select} WHERE INSTR(LOWER(u.email), ?) > 0 OR INSTR(LOWER(u.name), ?) > 0 ${order}`).all(query, query) as DatabaseRow[];
+  return rows.map(publicUserFromRow);
 }
 
 const protectedAccount = 'NOT EXISTS (SELECT 1 FROM auth_super_admins a WHERE a.user_id = auth_users.id)';
 
-export async function updateUserByAdmin(id: string, changes: { name?: string; role?: UserRole; status?: UserStatus }, allowOwnerSelfEdit = false): Promise<AuthUserRecord | null> {
-  const current = await findUserById(id);
-  if (!current) return null;
-  const updated = { ...current, ...changes, updatedAt: new Date().toISOString() };
-  if (usePostgres()) {
-    await ensurePostgresSchema();
-    const result = await getPool().query(`UPDATE auth_users SET name=$1, role=$2, status=$3, updated_at=$4 WHERE id=$5 AND ($6 OR ${protectedAccount}) RETURNING *`, [updated.name, updated.role, updated.status, updated.updatedAt, id, allowOwnerSelfEdit]);
-    if (!result.rows[0]) return null;
-    if (updated.status === 'disabled') await getPool().query('DELETE FROM auth_sessions WHERE user_id=$1', [id]);
-    return { ...fromRow(result.rows[0]), isSuperAdmin: current.isSuperAdmin };
-  }
-  const db = getSqlite();
-  const result = db.prepare(`UPDATE auth_users SET name=?, role=?, status=?, updated_at=? WHERE id=? AND (? OR ${protectedAccount})`).run(updated.name, updated.role, updated.status, updated.updatedAt, id, Number(allowOwnerSelfEdit));
-  if (Number(result.changes) === 0) return null;
-  if (updated.status === 'disabled') db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(id);
-  return updated;
-}
+type AccountChanges = Partial<Pick<AuthUserRecord, 'name' | 'role' | 'status' | 'passwordHash'>>;
 
-export async function updateUserPasswordByAdmin(id: string, passwordHash: string, allowOwnerSelfEdit = false): Promise<AuthUserRecord | null> {
-  const updatedAt = new Date().toISOString();
+export async function updateUserByAdmin(id: string, changes: AccountChanges, allowOwnerSelfEdit = false): Promise<AuthUserRecord | null> {
+  const values = [changes.name ?? null, changes.role ?? null, changes.status ?? null, changes.passwordHash ?? null, new Date().toISOString(), id];
+  const revoke = changes.passwordHash !== undefined || changes.status === 'disabled';
   if (usePostgres()) {
-    await ensurePostgresSchema();
-    const client = await getPool().connect();
-    try {
-      await client.query('BEGIN');
+    const update = async (client: PoolClient | Pool) => {
       const result = await client.query(
-        `UPDATE auth_users SET password_hash=$1, updated_at=$2 WHERE id=$3 AND ($4 OR ${protectedAccount}) RETURNING *`,
-        [passwordHash, updatedAt, id, allowOwnerSelfEdit],
+        `UPDATE auth_users SET name=COALESCE($1,name), role=COALESCE($2,role), status=COALESCE($3,status),
+           password_hash=COALESCE($4,password_hash), updated_at=$5
+         WHERE id=$6 AND ($7 OR ${protectedAccount}) RETURNING *`,
+        [...values, allowOwnerSelfEdit],
       );
-      if (!result.rows[0]) {
-        await client.query('ROLLBACK');
-        return null;
-      }
-      await client.query('DELETE FROM auth_sessions WHERE user_id=$1', [id]);
-      await client.query('COMMIT');
+      if (!result.rows[0]) return null;
+      if (revoke) await client.query('DELETE FROM auth_sessions WHERE user_id=$1', [id]);
       return { ...fromRow(result.rows[0]), isSuperAdmin: allowOwnerSelfEdit };
-    } catch (error) {
-      await client.query('ROLLBACK');
-      throw error;
-    } finally {
-      client.release();
-    }
+    };
+    if (revoke) return postgresTransaction(update);
+    await ensurePostgresSchema();
+    return update(getPool());
   }
-
-  const db = getSqlite();
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = db.prepare(`UPDATE auth_users SET password_hash=?, updated_at=? WHERE id=? AND (? OR ${protectedAccount})`).run(passwordHash, updatedAt, id, Number(allowOwnerSelfEdit));
-    if (Number(result.changes) === 0) {
-      db.exec('ROLLBACK');
-      return null;
-    }
-    db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(id);
-    const row = db.prepare('SELECT * FROM auth_users WHERE id=? LIMIT 1').get(id) as DatabaseRow;
-    db.exec('COMMIT');
+  return sqliteTransaction(db => {
+    const row = db.prepare(
+      `UPDATE auth_users SET name=COALESCE(?,name), role=COALESCE(?,role), status=COALESCE(?,status),
+         password_hash=COALESCE(?,password_hash), updated_at=?
+       WHERE id=? AND (? OR ${protectedAccount}) RETURNING *`,
+    ).get(...values, Number(allowOwnerSelfEdit)) as DatabaseRow | undefined;
+    if (!row) return null;
+    if (revoke) db.prepare('DELETE FROM auth_sessions WHERE user_id=?').run(id);
     return { ...fromRow(row), isSuperAdmin: allowOwnerSelfEdit };
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+  });
 }
 
 export async function listSavedCharts(userId: string): Promise<SavedChartRecord[]> {
@@ -334,23 +365,27 @@ export async function listSavedCharts(userId: string): Promise<SavedChartRecord[
   return rows.map(savedChartFromRow);
 }
 
-export async function createSavedChart(userId: string, label: string, birthData: unknown): Promise<SavedChartRecord> {
+export async function createSavedChart(userId: string, label: string, birthData: unknown): Promise<SavedChartRecord | null> {
   const now = new Date().toISOString();
-  const id = randomUUID();
-  const serialized = JSON.stringify(birthData);
+  const values = [randomUUID(), userId, label, JSON.stringify(birthData), now];
+  const insert = 'INSERT INTO saved_charts (id, user_id, label, birth_data, created_at, updated_at)';
   if (usePostgres()) {
-    await ensurePostgresSchema();
-    const result = await getPool().query(
-      `INSERT INTO saved_charts (id, user_id, label, birth_data, created_at, updated_at)
-       VALUES ($1,$2,$3,$4::jsonb,$5,$6) RETURNING *`,
-      [id, userId, label, serialized, now, now],
-    );
-    return savedChartFromRow(result.rows[0]);
+    return postgresTransaction(async client => {
+      // Acquire the account lock before taking the count statement's snapshot.
+      await client.query('SELECT id FROM auth_users WHERE id = $1 FOR UPDATE', [userId]);
+      const result = await client.query(
+        `${insert} SELECT $1, $2, $3, $4::jsonb, $5, $5
+         WHERE (SELECT COUNT(*) FROM saved_charts WHERE user_id = $2) < 50 RETURNING *`,
+        values,
+      );
+      return result.rows[0] ? savedChartFromRow(result.rows[0]) : null;
+    });
   }
-  getSqlite().prepare(
-    'INSERT INTO saved_charts (id, user_id, label, birth_data, created_at, updated_at) VALUES (?,?,?,?,?,?)',
-  ).run(id, userId, label, serialized, now, now);
-  return { id, userId, label, birthData, createdAt: now, updatedAt: now };
+  const row = getSqlite().prepare(
+    `${insert} SELECT ?, ?, ?, ?, ?, ?
+     WHERE (SELECT COUNT(*) FROM saved_charts WHERE user_id = ?) < 50 RETURNING *`,
+  ).get(...values, now, userId) as DatabaseRow | undefined;
+  return row ? savedChartFromRow(row) : null;
 }
 
 export async function deleteSavedChart(userId: string, id: string): Promise<boolean> {
@@ -386,13 +421,17 @@ export async function createQueryRecord(userId: string, feature: QueryFeature, s
   const values = [randomUUID(), userId, feature, status, new Date().toISOString(), details ? JSON.stringify(details) : null];
   if (usePostgres()) {
     await ensurePostgresSchema();
-    await getPool().query('INSERT INTO query_records (id, user_id, feature, status, created_at, details) VALUES ($1,$2,$3,$4,$5,$6)', values);
-    await getPool().query('DELETE FROM query_records WHERE created_at < $1', [queryCutoff()]);
+    await getPool().query(
+      `WITH expired AS (DELETE FROM query_records WHERE created_at < $7)
+       INSERT INTO query_records (id, user_id, feature, status, created_at, details) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [...values, queryCutoff()],
+    );
     return;
   }
-  const db = getSqlite();
-  db.prepare('INSERT INTO query_records (id, user_id, feature, status, created_at, details) VALUES (?,?,?,?,?,?)').run(...values);
-  db.prepare('DELETE FROM query_records WHERE created_at < ?').run(queryCutoff());
+  sqliteTransaction(db => {
+    db.prepare('INSERT INTO query_records (id, user_id, feature, status, created_at, details) VALUES (?,?,?,?,?,?)').run(...values);
+    db.prepare('DELETE FROM query_records WHERE created_at < ?').run(queryCutoff());
+  });
 }
 
 export async function listQueryRecords(search: string, page: number) {

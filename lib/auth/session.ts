@@ -2,8 +2,8 @@ import 'server-only';
 
 import { cookies } from 'next/headers';
 import { createSessionToken, hashSessionToken } from './crypto';
-import { createSession, deleteSession, findUserBySessionHash } from './store';
-import { toPublicUser, type PublicUser } from './types';
+import { deleteSession, findUserBySessionHash, type NewSession } from './store';
+import type { AuthUserRecord, PublicUser } from './types';
 
 export const SESSION_COOKIE = 'ziwei_session';
 
@@ -18,13 +18,15 @@ function secureCookie() {
   return process.env.NODE_ENV === 'production';
 }
 
-export async function startUserSession(userId: string) {
+export async function startUserSession(save: (session: NewSession) => Promise<AuthUserRecord | null>) {
   const token = createSessionToken();
   const maxAge = sessionDays() * 24 * 60 * 60;
   const expiresAt = new Date(Date.now() + maxAge * 1000);
-  await createSession(userId, hashSessionToken(token), expiresAt.toISOString());
+  const user = await save({ tokenHash: hashSessionToken(token), expiresAt: expiresAt.toISOString() });
+  if (!user) return null;
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'strict', secure: secureCookie(), path: '/', maxAge, priority: 'high' });
+  return user;
 }
 
 export async function endUserSession() {
@@ -37,12 +39,10 @@ export async function endUserSession() {
 export async function getCurrentUser(): Promise<PublicUser | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const user = await findUserBySessionHash(hashSessionToken(token));
-  return user ? toPublicUser(user) : null;
+  return findUserBySessionHash(hashSessionToken(token));
 }
 
 export async function getUserFromRawToken(token: string | undefined): Promise<PublicUser | null> {
   if (!token) return null;
-  const user = await findUserBySessionHash(hashSessionToken(token));
-  return user ? toPublicUser(user) : null;
+  return findUserBySessionHash(hashSessionToken(token));
 }

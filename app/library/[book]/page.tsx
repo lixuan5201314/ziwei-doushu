@@ -4,7 +4,10 @@
 
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { requireSignIn } from '@/components/ProtectedRoute';
 import { ALL_BOOKS, getBookBySlug } from '@/lib/classics';
+
+export const dynamic = 'force-dynamic';
 
 export async function generateStaticParams() {
   return ALL_BOOKS.map(b => ({ book: b.slug }));
@@ -24,6 +27,7 @@ export default async function BookPage({ params }: { params: Promise<{ book: str
   const { book: slug } = await params;
   const book = getBookBySlug(slug);
   if (!book) notFound();
+  await requireSignIn(`/library/${book.slug}`);
 
   return (
     <div style={{ minHeight: '100vh' }}>
@@ -73,7 +77,7 @@ export default async function BookPage({ params }: { params: Promise<{ book: str
                 color: 'inherit',
                 transition: 'background 0.15s',
               }}
-              className="hover:bg-amber-50"
+              className="hover:bg-[var(--bg-1)]"
             >
               <div style={{ fontSize: '12px', color: 'var(--ac)', fontWeight: 600, minWidth: '40px', letterSpacing: '0.1em' }}>
                 {String(i + 1).padStart(2, '0')}

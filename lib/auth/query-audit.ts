@@ -93,39 +93,45 @@ export function auditedAnalysisStream(upstream: ReadableStream<Uint8Array>, audi
       let buffer = '';
       let text = '';
       let completed = false;
-      const emit = (delta: string) => controller.enqueue(encoder.encode(`data: ${JSON.stringify({ delta: { text: delta } })}\n\n`));
+      const emit = (delta: string, error?: string) => {
+        const event = { delta: { text: delta }, error };
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      };
 
       try {
         while (!completed && !cancelled) {
           const { done, value } = await reader.read();
-          if (done || cancelled) break;
-          buffer += decoder.decode(value, { stream: true });
+          if (cancelled) break;
+          buffer += decoder.decode(value, { stream: !done });
           const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
+          buffer = done ? '' : lines.pop() ?? '';
           for (const raw of lines) {
             const line = raw.trim();
             if (!line.startsWith('data:')) continue;
             const data = line.slice(5).trim();
             if (data === '[DONE]') { completed = true; break; }
-            let delta: unknown;
-            try { delta = JSON.parse(data)?.choices?.[0]?.delta?.content; } catch { continue; }
+            if (!data) continue;
+            const event = JSON.parse(data);
+            if (event?.error) throw new Error('Analysis stream interrupted');
+            const delta = event?.choices?.[0]?.delta?.content;
             if (typeof delta === 'string' && delta) {
-              text = (text + delta).slice(0, textLimit);
+              if (text.length < textLimit) text += delta.slice(0, textLimit - text.length);
               emit(delta);
             }
           }
+          if (done) break;
         }
       } catch {
         // 网络中断也要结束前端状态并记录失败。
       }
       if (cancelled) return;
+      await reader.cancel().catch(() => {});
       const success = completed && Boolean(text.trim());
       await audit.finish(success ? 'success' : 'failed', success ? text : undefined);
       if (cancelled) return;
-      if (!success) emit('\n\n（分析未完成，请重试）');
+      if (!success) emit('\n\n（分析未完成，请重试）', '分析未完成，请重试。');
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
-      if (completed) await reader.cancel().catch(() => {});
     },
     async cancel() {
       cancelled = true;

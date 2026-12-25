@@ -14,9 +14,11 @@ export function validatePassword(password: string): string | null {
 }
 
 export function safeReturnTo(value: unknown): string {
-  const target = String(value ?? '/chart');
-  if (!target.startsWith('/') || target.startsWith('//') || target.startsWith('/api/')) return '/chart';
-  return target;
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')
+      || value.includes('\\') || /[\u0000-\u001f]/.test(value)) return '/chart';
+  const { pathname } = new URL(value, 'https://ziwei.local');
+  if (pathname === '/api' || pathname.startsWith('/api/')) return '/chart';
+  return value;
 }
 
 export function isSameOrigin(request: Request): boolean {

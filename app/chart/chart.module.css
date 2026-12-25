@@ -14,15 +14,16 @@
 .savedItem { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--bdr); }
 .savedItem:last-child { border-bottom: 0; }
 .savedItem strong, .savedItem span { display: block; }
+.savedItem > div:first-child { min-width: 0; overflow-wrap: anywhere; }
 .savedItem strong { color: var(--tx-0); font-size: 12px; font-weight: 600; }
 .savedItem span { margin-top: var(--space-1); color: var(--tx-3); font-size: 10px; }
-.savedItem > div:last-child { display: flex; gap: var(--space-2); }
+.savedItem > div:last-child { display: flex; flex-shrink: 0; gap: var(--space-2); }
 .savedItem button { min-height: 34px; padding: 0 var(--space-3); border: 1px solid var(--bdr-med); border-radius: var(--radius-2); background: transparent; color: var(--tx-1); font-size: 11px; cursor: pointer; }
 .savedItem button:first-child { border-color: var(--tx-0); background: var(--tx-0); color: var(--bg-0); }
 .savedItem .deleteButton { color: var(--tx-3); }
 .savedItem .deleteButton:hover { color: var(--tx-0); }
 .savedEmpty { margin: 0; padding: var(--space-5); color: var(--tx-3); font-size: 11px; }
-.saveMessage { margin: 0 0 var(--space-4); color: var(--tx-2); font-size: 11px; }
+.saveMessage { margin: 0 0 var(--space-4); color: var(--tx-2); font-size: 11px; overflow-wrap: anywhere; }
 .workspace { width: min(1280px, calc(100% - 32px)); margin: 0 auto; padding: var(--space-6) 0 var(--space-10); }
 .toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
 .resetButton { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--bdr-med); border-radius: var(--radius-2); background: transparent; color: var(--tx-2); font-size: 12px; cursor: pointer; }

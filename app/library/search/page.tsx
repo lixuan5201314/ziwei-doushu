@@ -1,14 +1,19 @@
 import Link from 'next/link';
-import { searchClassics, getParagraphById } from '@/lib/classics';
+import { requireSignIn } from '@/components/ProtectedRoute';
+import { searchClassics } from '@/lib/classics';
 import LibrarySearch from '../LibrarySearch';
 import styles from '../LibrarySearch.module.css';
 
 export const metadata = { title: '搜索 · 古籍原典库' };
 
+const RESULT_LIMIT = 50;
+
 export default async function SearchPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q: rawQuery } = await searchParams;
   const query = typeof rawQuery === 'string' ? rawQuery.trim() : '';
-  const hits = query ? searchClassics(query, 50) : [];
+  await requireSignIn(query ? `/library/search?q=${encodeURIComponent(query)}` : '/library/search');
+  const hits = query ? searchClassics(query, RESULT_LIMIT + 1) : [];
+  const truncated = hits.length > RESULT_LIMIT;
 
   return (
     <main className={styles.resultsPage}>
@@ -19,7 +24,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <div className="max-w-3xl mx-auto px-6 py-12">
         <header className={styles.summary}>
           <h1>古籍搜索</h1>
-          {query && <p>「{query}」找到 {hits.length} 条原文匹配{hits.length === 50 ? '，最多显示 50 条' : ''}</p>}
+          {query && <p>「{query}」{truncated ? `仅显示前 ${RESULT_LIMIT} 条匹配原文` : `找到 ${hits.length} 条原文匹配`}</p>}
         </header>
         <LibrarySearch key={query} initialQuery={query} />
 
@@ -29,17 +34,14 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           </p>
         ) : (
           <ul className={styles.results}>
-            {hits.map(hit => {
-              const chapterIndex = getParagraphById(hit.paragraphId)?.chapterIdx ?? 0;
-              return (
-                <li key={hit.paragraphId}>
-                  <Link className={styles.result} href={`/library/${hit.bookSlug}/${chapterIndex}#${hit.paragraphId}`}>
-                    <span>《{hit.bookTitle}》{hit.chapterTitle}</span>
-                    <p dangerouslySetInnerHTML={{ __html: hit.snippet }} />
-                  </Link>
-                </li>
-              );
-            })}
+            {hits.slice(0, RESULT_LIMIT).map(hit => (
+              <li key={hit.paragraphId}>
+                <Link className={styles.result} href={`/library/${hit.bookSlug}/${hit.chapterIdx}#${hit.paragraphId}`}>
+                  <span>《{hit.bookTitle}》{hit.chapterTitle}</span>
+                  <p dangerouslySetInnerHTML={{ __html: hit.snippet }} />
+                </Link>
+              </li>
+            ))}
           </ul>
         )}
       </div>

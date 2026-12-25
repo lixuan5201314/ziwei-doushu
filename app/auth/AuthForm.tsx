@@ -15,6 +15,7 @@ export default function AuthForm({ returnTo }: { returnTo: string }) {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (loading) return;
     setMessage('');
     if (mode === 'register' && password !== confirmPassword) {
       setMessage('两次输入的密码不一致');
@@ -27,9 +28,13 @@ export default function AuthForm({ returnTo }: { returnTo: string }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password }),
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || '操作失败');
-      window.location.assign(returnTo);
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.ok) throw new Error(result?.message || '操作失败，请稍后再试');
+      const destination = new URL(returnTo, window.location.origin);
+      if (/^\/library\/[^/]+\/\d+$/.test(destination.pathname) && !destination.hash) {
+        destination.hash = window.location.hash;
+      }
+      window.location.assign(destination.href);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '操作失败');
     } finally {
@@ -38,6 +43,7 @@ export default function AuthForm({ returnTo }: { returnTo: string }) {
   };
 
   const changeMode = (nextMode: 'login' | 'register') => {
+    if (loading) return;
     setMode(nextMode);
     setMessage('');
   };

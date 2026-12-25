@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/session';
+import { allowAuthAttempt } from '@/lib/auth/rate-limit';
+import { isAnalysisChart, palaceLabel } from '@/lib/ziwei/analysis-input';
 import { isSameOrigin } from '@/lib/auth/validation';
 import { auditedAnalysisStream, withAnalysisAudit, type AnalysisAudit } from '@/lib/auth/query-audit';
 import { STEMS, BRANCHES } from '@/lib/ziwei/constants';
@@ -21,43 +23,6 @@ const SYSTEM_PROMPT = `你是紫微斗数双人关系分析助手，参考倪海
 8. 用 **【小标题】** 分段。首次分析依次写：一句话结论、相互吸引、主要硬伤、长期代价、具体建议。控制在 900 字以内。
 9. 若有追问，围绕追问回答，但仍需引用双方具体盘面依据。`;
 
-type RateEntry = { startedAt: number; count: number };
-const globalForHeming = globalThis as typeof globalThis & {
-  ziweiHemingRate?: Map<string, RateEntry>;
-};
-
-function allowRequest(userId: string): boolean {
-  const now = Date.now();
-  const windowMs = 60_000;
-  const limit = 6;
-  const rates = globalForHeming.ziweiHemingRate ??= new Map<string, RateEntry>();
-  const current = rates.get(userId);
-  if (!current || now - current.startedAt >= windowMs) {
-    rates.set(userId, { startedAt: now, count: 1 });
-    return true;
-  }
-  if (current.count >= limit) return false;
-  current.count += 1;
-  return true;
-}
-
-function isValidChart(value: unknown): value is ZiweiChart {
-  if (!value || typeof value !== 'object') return false;
-  const chart = value as Partial<ZiweiChart>;
-  const birth = chart.birthInfo;
-  return Boolean(
-    birth &&
-    Number.isInteger(birth.year) &&
-    Number.isInteger(birth.month) &&
-    Number.isInteger(birth.day) &&
-    Number.isInteger(birth.hour) &&
-    birth.hour >= 0 && birth.hour <= 11 &&
-    (birth.gender === 'male' || birth.gender === 'female') &&
-    Array.isArray(chart.palaces) && chart.palaces.length === 12 &&
-    chart.palaces.every((palace) => palace && typeof palace.name === 'string' && Array.isArray(palace.stars))
-  );
-}
-
 function serializePalace(palace: Palace): string {
   const stem = STEMS[palace.stem] ?? '?';
   const branch = BRANCHES[palace.branch] ?? '?';
@@ -72,8 +37,8 @@ function serializePalace(palace: Palace): string {
   if (palace.isShenGong) marks.push('身宫');
   if (palace.isCurrentDaXian) marks.push('当前大限');
   if (palace.selfSihua?.length) marks.push(`自化${palace.selfSihua.map((item) => `${item.starName}化${item.siHua}`).join('、')}`);
-  if (palace.isEmpty && palace.borrowedFromName) marks.push(`借${palace.borrowedFromName}宫${(palace.borrowedStars ?? []).join('、')}`);
-  return `${stem}${branch}【${palace.name}宫】${marks.length ? `（${marks.join('；')}）` : ''}：${stars}`;
+  if (palace.isEmpty && palace.borrowedFromName) marks.push(`借${palaceLabel(palace.borrowedFromName)}${(palace.borrowedStars ?? []).join('、')}`);
+  return `${stem}${branch}【${palaceLabel(palace.name)}】${marks.length ? `（${marks.join('；')}）` : ''}：${stars}`;
 }
 
 function serializeChart(chart: ZiweiChart, label: '甲方' | '乙方'): string {
@@ -86,7 +51,7 @@ function serializeChart(chart: ZiweiChart, label: '甲方' | '乙方'): string {
     `命主：${chart.mingZhu ?? '未标注'}；身主：${chart.shenZhu ?? '未标注'}`,
   ];
   if (chart.lunarInfo?.fourPillars?.length) lines.push(`节气四柱：${chart.lunarInfo.fourPillars.join(' ')}`);
-  if (currentDaXian) lines.push(`当前大限：${currentDaXian.startAge}-${currentDaXian.endAge}岁 ${currentDaXian.palaceName}宫`);
+  if (currentDaXian) lines.push(`当前大限：${currentDaXian.startAge}-${currentDaXian.endAge}岁 ${palaceLabel(currentDaXian.palaceName)}`);
   lines.push(...[...chart.palaces].sort((a, b) => a.branch - b.branch).map(serializePalace));
   return lines.join('\n');
 }
@@ -111,7 +76,7 @@ export async function POST(request: NextRequest) {
   if (!isSameOrigin(request)) return Response.json({ message: '请求来源无效' }, { status: 403 });
   const user = await getCurrentUser();
   if (!user) return Response.json({ message: '请先登录' }, { status: 401 });
-  if (!allowRequest(user.id)) return Response.json({ message: '请求较频繁，请一分钟后再试' }, { status: 429 });
+  if (!allowAuthAttempt(`heming:${user.id}`, 6, 60_000)) return Response.json({ message: '请求较频繁，请一分钟后再试' }, { status: 429 });
   return withAnalysisAudit(user.id, 'heming', (audit) => analyze(request, audit));
 }
 
@@ -125,7 +90,7 @@ async function analyze(request: NextRequest, audit: AnalysisAudit) {
     question?: unknown;
     retainDetails?: boolean;
   } | null;
-  if (!isValidChart(body?.chartA) || !isValidChart(body?.chartB)) {
+  if (!isAnalysisChart(body?.chartA) || !isAnalysisChart(body?.chartB)) {
     return Response.json({ message: '双方命盘数据不完整' }, { status: 400 });
   }
   if (body.retainDetails !== false) audit.setBirths(body.chartA.birthInfo, body.chartB.birthInfo);

@@ -41,6 +41,11 @@ export const ALL_TOPICS: TopicKey[] = [
   'family', 'children', 'move', 'friends', 'home', 'spirit', 'parents',
 ];
 
+export function palaceLabelFor(topic: TopicKey) {
+  const name = TOPIC_PALACE_NAME[topic];
+  return name.endsWith('宫') ? name : `${name}宫`;
+}
+
 const TOPIC_READING_GUIDE: Record<TopicKey, string> = {
   overview: '观察命宫时，重点放在个人长期稳定的行为方式、处事节奏与人生取向。',
   personality: '观察性格时，重点区分天生倾向、环境影响，以及人在压力下的不同表现。',
@@ -157,8 +162,7 @@ export function getAllKnowledgeRoutes() {
   const routes: { star: string; slug: string; topic: TopicKey }[] = [];
   for (const star of ALL_STARS) {
     for (const topic of ALL_TOPICS) {
-      const data = getKnowledge(star, topic);
-      if (data.exists) routes.push({ star, slug: STAR_TO_SLUG[star], topic });
+      routes.push({ star, slug: STAR_TO_SLUG[star], topic });
     }
   }
   return routes;

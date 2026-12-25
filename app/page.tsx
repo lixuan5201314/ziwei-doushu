@@ -35,6 +35,12 @@ const principles = [
   ['结果复核', '命盘结构与古籍资料相互关联，便于逐条查证。'],
 ];
 
+const books = [
+  { title: '紫微斗数全书', slug: 'quanshu' },
+  { title: '紫微斗数全集', slug: 'quanji' },
+  { title: '骨髓赋', slug: 'gusuifu' },
+];
+
 function ThemeButton() {
   const { theme, toggle } = useTheme();
   const isDark = theme === 'dark';
@@ -99,7 +105,13 @@ export default function HomePage() {
         <section className={styles.section} aria-labelledby="library-title">
           <div className={styles.libraryBlock}>
             <div className={styles.libraryCopy}><p className={styles.eyebrow}>古籍资料</p><h2 id="library-title">从原典回到判断依据</h2><p>资料按书目、章节和主题整理，可直接搜索关键词并跳转到相关内容。</p><Link className={styles.secondaryButton} href="/library" prefetch={false}>打开资料库</Link></div>
-            <div className={styles.bookList}>{['紫微斗数全书', '紫微斗数全集', '骨髓赋'].map((book, index) => <Link href="/library" prefetch={false} key={book}><span>{String(index + 1).padStart(2, '0')}</span><strong>{book}</strong><Icon name="chevron" /></Link>)}</div>
+            <div className={styles.bookList}>
+              {books.map(({ title, slug }, index) => (
+                <Link href={`/library/${slug}`} prefetch={false} key={slug}>
+                  <span>{String(index + 1).padStart(2, '0')}</span><strong>{title}</strong><Icon name="chevron" />
+                </Link>
+              ))}
+            </div>
           </div>
         </section>
 

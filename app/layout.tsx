@@ -37,19 +37,30 @@ export const metadata: Metadata = {
   },
 };
 
+// Netlify inserts a newline before its hosting comment after the charset tag.
+// Remove only that whitespace before React hydrates the document.
+const prepareDocument = `(function () {
+  var gap = document.head.querySelector('meta[charset]')?.nextSibling;
+  if (gap?.nodeType === 3 && !gap.textContent.trim() && gap.nextSibling?.nodeType === 8) {
+    gap.remove();
+  }
+  try {
+    document.documentElement.dataset.theme = localStorage.getItem('ziwei-theme') === 'dark' ? 'dark' : 'light';
+  } catch {}
+})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="zh-CN" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var t=localStorage.getItem('ziwei-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);else document.documentElement.setAttribute('data-theme','light');}catch(e){}})();` }} />
+        <script dangerouslySetInnerHTML={{ __html: prepareDocument }} />
       </head>
       <body className="min-h-screen">
         <SiteBackdrop />
         <ThemeProvider>
           {children}
         </ThemeProvider>
-        <Analytics />
-        <SpeedInsights />
+        {process.env.VERCEL === '1' && <><Analytics /><SpeedInsights /></>}
       </body>
     </html>
   );

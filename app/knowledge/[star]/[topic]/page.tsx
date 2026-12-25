@@ -2,23 +2,24 @@
  * /knowledge/[star]/[topic] — SEO 落地页
  *
  * 14 主星 × 13 topic = 182 个独立 URL
- * 每页含完整的 STAR_DB 4 段论断（一句话定调/核心论断/命盘依据/经典出处）
+ * 按主星和主题展示基础知识与资料索引
  *
  * SEO 要点：
  *  - title 含主关键词（如“紫微入命宫·基础知识详解”）
  *  - description 用 dingdiao（一句话定调）
  *  - JSON-LD Article 结构化数据
- *  - 内链：同主星其他 12 宫 + 同宫其他 13 主星
- *  - generateStaticParams 静态生成，零运行时开销
+ *  - 内链：同主星其他 12 个主题 + 同主题其他 13 主星
  */
 
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import type { TopicKey } from '@/lib/ziwei/db-analysis';
+import { requireSignIn } from '@/components/ProtectedRoute';
+import { TOPIC_LABEL, type TopicKey } from '@/lib/ziwei/db-analysis';
 import {
   ALL_STARS,
   ALL_TOPICS,
   getKnowledge,
+  palaceLabelFor,
   getAllKnowledgeRoutes,
   STAR_BRIEF_SEO,
   STAR_TO_SLUG,
@@ -26,8 +27,7 @@ import {
 } from '@/lib/seo/knowledge';
 import { SITE_URL } from '@/lib/site';
 
-// 允许动态参数：如果某个 star/topic 组合不在 generateStaticParams 列表中
-// 也允许运行时按需渲染，避免中文 URL 编码问题导致 404
+export const dynamic = 'force-dynamic';
 export const dynamicParams = false;
 
 export async function generateStaticParams() {
@@ -43,7 +43,7 @@ export async function generateMetadata({ params }: { params: Promise<{ star: str
   const data = getKnowledge(star, topic as TopicKey);
   if (!data.exists) return {};
 
-  const palaceLabel = data.palaceName.endsWith('宫') ? data.palaceName : `${data.palaceName}宫`;
+  const palaceLabel = palaceLabelFor(data.topic);
   const title = `${star}入${palaceLabel} · ${data.topicLabel}基础详解`;
   const description = data.parsed.dingdiao
     || `${star}入${palaceLabel}的紫微斗数基础解读与资料索引。`;
@@ -74,12 +74,13 @@ export default async function KnowledgePage({ params }: { params: Promise<{ star
   if (!star) notFound();
   const data = getKnowledge(star, topic as TopicKey);
   if (!data.exists) notFound();
-  const palaceLabel = data.palaceName.endsWith('宫') ? data.palaceName : `${data.palaceName}宫`;
+  await requireSignIn(`/knowledge/${slug}/${topic}`);
+  const palaceLabel = palaceLabelFor(data.topic);
 
   // 同主星其他 topic
-  const otherTopicsForStar = ALL_TOPICS.filter(t => t !== topic && getKnowledge(star, t).exists);
+  const otherTopicsForStar = ALL_TOPICS.filter(t => t !== topic);
   // 同 topic 其他主星
-  const otherStarsForTopic = ALL_STARS.filter(s => s !== star && getKnowledge(s, topic as TopicKey).exists);
+  const otherStarsForTopic = ALL_STARS.filter(s => s !== star);
 
   // JSON-LD
   const jsonLd = {
@@ -197,7 +198,7 @@ export default async function KnowledgePage({ params }: { params: Promise<{ star
             display: 'inline-block',
             padding: '12px 28px',
             background: 'var(--tx-0)',
-            color: 'white',
+            color: 'var(--bg-0)',
             borderRadius: '999px',
             fontSize: '14px',
             fontWeight: 600,
@@ -210,10 +211,9 @@ export default async function KnowledgePage({ params }: { params: Promise<{ star
         </div>
 
         {/* 内链：同主星其他 topic */}
-        <Section title={`${star}星的其他宫位解读`} minimal>
+        <Section title={`${star}星的其他主题解读`} minimal>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
             {otherTopicsForStar.map(t => {
-              const d = getKnowledge(star, t);
               return (
                 <Link
                   key={t}
@@ -229,7 +229,7 @@ export default async function KnowledgePage({ params }: { params: Promise<{ star
                     textDecoration: 'none',
                   }}
                 >
-                  {star}入{d.palaceName.endsWith('宫') ? d.palaceName : `${d.palaceName}宫`}
+                  {star}入{palaceLabelFor(t)} · {TOPIC_LABEL[t]}
                 </Link>
               );
             })}
@@ -306,7 +306,7 @@ function Section({ title, children, gradient, minimal }: { title: string; childr
       <div style={{
         background: gradient
           ? 'var(--bg-1)'
-          : 'white',
+          : 'var(--bg-card)',
         border: '1px solid rgba(184,146,42,0.15)',
         borderRadius: '10px',
         padding: minimal ? '14px 18px' : '20px 22px',

@@ -4,7 +4,14 @@
 
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { requireSignIn } from '@/components/ProtectedRoute';
 import { ALL_BOOKS, getChapter } from '@/lib/classics';
+
+export const dynamic = 'force-dynamic';
+
+function chapterFromPath(book: string, chapter: string) {
+  return /^\d+$/.test(chapter) ? getChapter(book, Number(chapter)) : null;
+}
 
 export async function generateStaticParams() {
   return ALL_BOOKS.flatMap(b =>
@@ -14,7 +21,7 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params }: { params: Promise<{ book: string; chapter: string }> }) {
   const { book: bookSlug, chapter: chIdx } = await params;
-  const result = getChapter(bookSlug, parseInt(chIdx));
+  const result = chapterFromPath(bookSlug, chIdx);
   if (!result) return {};
   return {
     title: `${result.chapter.title} · 《${result.book.title}》· 紫微斗数古籍`,
@@ -24,10 +31,11 @@ export async function generateMetadata({ params }: { params: Promise<{ book: str
 
 export default async function ChapterPage({ params }: { params: Promise<{ book: string; chapter: string }> }) {
   const { book: bookSlug, chapter: chIdx } = await params;
-  const result = getChapter(bookSlug, parseInt(chIdx));
+  const result = chapterFromPath(bookSlug, chIdx);
   if (!result) notFound();
 
   const { book, chapter, chapterIdx } = result;
+  await requireSignIn(`/library/${book.slug}/${chapterIdx}`);
   const prevIdx = chapterIdx - 1;
   const nextIdx = chapterIdx + 1;
 

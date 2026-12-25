@@ -3,7 +3,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import BirthForm, { type BirthFormState } from '@/components/BirthForm';
 import { formToBirthInfo } from '@/lib/ziwei/share';
-import { generateChart } from '@/lib/ziwei/algorithm';
+import { readAnalysisStream } from '@/components/readAnalysisStream';
 import { isValidGregorianDate } from '@/lib/ziwei/true-solar-time';
 import styles from './heming.module.css';
 
@@ -92,6 +92,8 @@ export default function HemingPage() {
     setAnalysisError('');
 
     try {
+      const { generateChart } = await import('@/lib/ziwei/algorithm');
+      if (request.signal.aborted) return;
       const chartA = generateChart(formToBirthInfo(formA));
       const chartB = generateChart(formToBirthInfo(formB));
 
@@ -107,31 +109,9 @@ export default function HemingPage() {
       }
       if (!res.body) throw new Error('AI 服务没有返回分析内容');
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let text = '';
-      let buffer = '';
-      let finished = false;
-
-      while (!finished) {
-        const { done, value } = await reader.read();
-        if (request.signal.aborted) return;
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const data = line.slice(6);
-          if (data === '[DONE]') { finished = true; break; }
-          try {
-            const delta = JSON.parse(data).delta?.text ?? '';
-            text += delta;
-            setAnalysis(text);
-          } catch { /* skip */ }
-        }
-      }
-      if (!text.trim()) throw new Error('AI 服务没有返回分析内容');
+      await readAnalysisStream(res.body, (text) => {
+        if (!request.signal.aborted) setAnalysis(text);
+      });
     } catch (error) {
       if (!request.signal.aborted) {
         setAnalysisError(error instanceof Error && error.message ? error.message : '分析暂时不可用，请稍后重试。');
@@ -188,7 +168,7 @@ export default function HemingPage() {
             event.preventDefault();
             if (question.trim() && !analyzing) void runAnalysis(question.trim());
           }}>
-            <input aria-label="追问内容" value={question} onChange={event => setQuestion(event.target.value)}
+            <input aria-label="追问内容" maxLength={500} value={question} onChange={event => setQuestion(event.target.value)}
               onKeyDown={event => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault(); }}
               disabled={analyzing} placeholder="输入你想进一步了解的问题" />
             <button className={styles.primary} disabled={analyzing || !question.trim()}>提交追问</button>

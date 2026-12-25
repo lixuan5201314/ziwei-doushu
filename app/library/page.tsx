@@ -5,6 +5,7 @@
  */
 
 import Link from 'next/link';
+import { requireSignIn } from '@/components/ProtectedRoute';
 import { ALL_BOOKS, TOTAL_PARAGRAPHS } from '@/lib/classics';
 import LibrarySearch from './LibrarySearch';
 
@@ -13,7 +14,8 @@ export const metadata = {
   description: '紫微斗数权威古籍全文检索：《紫微斗数全集》《紫微斗数全书》《骨髓赋》倪海厦《天纪》引证来源',
 };
 
-export default function LibraryHomePage() {
+export default async function LibraryHomePage() {
+  await requireSignIn('/library');
   return (
     <div style={{ minHeight: '100vh' }}>
       {/* 顶栏 */}

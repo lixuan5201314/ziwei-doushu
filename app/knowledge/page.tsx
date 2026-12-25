@@ -1,10 +1,11 @@
 /**
  * /knowledge — 知识库主页
- * 列出 14 主星，每星可看其在 13 宫位的解读
+ * 列出 14 主星，每星可看 13 个主题的解读
  */
 
 import Link from 'next/link';
-import { ALL_STARS, ALL_TOPICS, getKnowledge, STAR_BRIEF_SEO, STAR_TO_SLUG } from '@/lib/seo/knowledge';
+import { requireSignIn } from '@/components/ProtectedRoute';
+import { ALL_STARS, ALL_TOPICS, palaceLabelFor, STAR_BRIEF_SEO, STAR_TO_SLUG } from '@/lib/seo/knowledge';
 import { TOPIC_LABEL } from '@/lib/ziwei/db-analysis';
 
 export const metadata = {
@@ -13,7 +14,8 @@ export const metadata = {
   keywords: ['紫微斗数', '倪海厦', '倪海厦紫微斗数', '紫微斗数全集', '紫微斗数全书', '14 主星', '12 宫位'],
 };
 
-export default function KnowledgeHomePage() {
+export default async function KnowledgeHomePage() {
+  await requireSignIn('/knowledge');
   const STAR_DESCRIPTIONS_QUICK = STAR_BRIEF_SEO;
 
   return (
@@ -43,7 +45,7 @@ export default function KnowledgeHomePage() {
           紫微斗数知识库
         </h1>
         <p style={{ fontSize: '14px', color: 'var(--tx-2)', letterSpacing: '0.08em', maxWidth: '600px', margin: '0 auto', lineHeight: 1.7 }}>
-          14 主星 × 13 宫位 = <strong style={{ color: 'var(--ac)' }}>{ALL_STARS.length * ALL_TOPICS.length}</strong> 项专题<br />
+          14 主星 × 13 主题 = <strong style={{ color: 'var(--ac)' }}>{ALL_STARS.length * ALL_TOPICS.length}</strong> 项专题<br />
           主星特质、宫位主题与古籍资料索引
         </p>
       </div>
@@ -100,8 +102,6 @@ export default function KnowledgeHomePage() {
               </p>
               <div className="flex flex-wrap gap-2">
                 {ALL_TOPICS.map(t => {
-                  const k = getKnowledge(star, t);
-                  if (!k.exists) return null;
                   return (
                     <Link
                       key={t}
@@ -117,7 +117,7 @@ export default function KnowledgeHomePage() {
                         textDecoration: 'none',
                       }}
                     >
-                      入{k.palaceName} · {TOPIC_LABEL[t]}
+                      入{palaceLabelFor(t)} · {TOPIC_LABEL[t]}
                     </Link>
                   );
                 })}

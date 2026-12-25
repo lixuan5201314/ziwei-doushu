@@ -24,7 +24,7 @@ export interface BirthFormState {
 }
 
 interface BirthFormProps {
-  onSubmit: (info: BirthInfo) => void;
+  onSubmit: (info: BirthInfo, form: BirthFormState) => void;
   loading?: boolean;
   initialData?: Partial<BirthFormState>;
   onFormSave?: (data: BirthFormState) => void;
@@ -38,6 +38,8 @@ const SHICHEN_NAMES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '
 
 export default function BirthForm({ onSubmit, loading = false, initialData, onFormSave, hideSubmit, title = '填写排盘资料', headingRef, formRef }: BirthFormProps) {
   const formId = useId();
+  const currentYear = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCFullYear();
+  const lastYear = Math.min(2100, Math.max(currentYear, Number(initialData?.year) || 0));
   const [form, setForm] = useState<BirthFormState>({
     name: initialData?.name ?? '',
     year: initialData?.year ?? '',
@@ -67,7 +69,7 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
   const m = Number(form.month);
   const d = Number(form.day);
   const errors = {
-    year: !form.year ? '请选择出生年份' : y < 1900 || y > 2026 ? '年份范围为 1900 至 2026' : '',
+    year: !form.year ? '请选择出生年份' : y < 1900 || y > lastYear ? `年份范围为 1900 至 ${lastYear}` : '',
     month: !form.month ? '请选择月份' : '',
     day: !form.day ? '请选择日期' : form.year && form.month && !isValidGregorianDate(y, m, d) ? `${m} 月没有 ${d} 日` : '',
   };
@@ -94,6 +96,7 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (loading) return;
     setSubmitAttempted(true);
     setTouched({ year: true, month: true, day: true });
     const firstError = Object.entries(errors).find(([, message]) => message);
@@ -102,8 +105,7 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
       if (control instanceof HTMLSelectElement) control.focus();
       return;
     }
-    onFormSave?.({ ...form });
-    onSubmit(formToBirthInfo(form));
+    onSubmit(formToBirthInfo(form), form);
   };
 
   return (
@@ -115,7 +117,7 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
 
       <div className={styles.section}>
         <div className={styles.sectionTitle}><span>01</span><div><h3>基本信息</h3><p>姓名仅用于区分命盘，可不填写。</p></div></div>
-        <label className={styles.field}><span>姓名 <small>选填</small></span><input value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="请输入姓名" /></label>
+        <label className={styles.field}><span>姓名 <small>选填</small></span><input maxLength={50} value={form.name} onChange={(event) => update('name', event.target.value)} placeholder="请输入姓名" /></label>
         <fieldset className={styles.fieldset}>
           <legend>性别</legend>
           <div className={styles.segmented}>
@@ -128,7 +130,7 @@ export default function BirthForm({ onSubmit, loading = false, initialData, onFo
       <div className={styles.section}>
         <div className={styles.sectionTitle}><span>02</span><div><h3>出生日期</h3><p>使用公历日期。</p></div></div>
         <div className={styles.threeColumns}>
-          <label className={styles.field}><span>年份</span><select name="year" required aria-describedby={showError('year') ? formId + '-year' : undefined} value={form.year} aria-invalid={showError('year')} onChange={(event) => { update('year', event.target.value); setTouched((current) => ({ ...current, year: true })); }}><option value="">选择年份</option>{Array.from({ length: 127 }, (_, index) => 2026 - index).map((year) => <option key={year} value={year}>{year} 年</option>)}</select>{showError('year') && <small id={formId + '-year'} className={styles.error}>{errors.year}</small>}</label>
+          <label className={styles.field}><span>年份</span><select name="year" required aria-describedby={showError('year') ? formId + '-year' : undefined} value={form.year} aria-invalid={showError('year')} onChange={(event) => { update('year', event.target.value); setTouched((current) => ({ ...current, year: true })); }}><option value="">选择年份</option>{Array.from({ length: lastYear - 1900 + 1 }, (_, index) => lastYear - index).map((year) => <option key={year} value={year}>{year} 年</option>)}</select>{showError('year') && <small id={formId + '-year'} className={styles.error}>{errors.year}</small>}</label>
           <label className={styles.field}><span>月份</span><select name="month" required aria-describedby={showError('month') ? formId + '-month' : undefined} value={form.month} aria-invalid={showError('month')} onChange={(event) => { update('month', event.target.value); setTouched((current) => ({ ...current, month: true })); }}><option value="">选择月份</option>{Array.from({ length: 12 }, (_, index) => index + 1).map((month) => <option key={month} value={month}>{month} 月</option>)}</select>{showError('month') && <small id={formId + '-month'} className={styles.error}>{errors.month}</small>}</label>
           <label className={styles.field}><span>日期</span><select name="day" required aria-describedby={showError('day') ? formId + '-day' : undefined} value={form.day} aria-invalid={showError('day')} onChange={(event) => { update('day', event.target.value); setTouched((current) => ({ ...current, day: true })); }}><option value="">选择日期</option>{Array.from({ length: 31 }, (_, index) => index + 1).map((day) => <option key={day} value={day}>{day} 日</option>)}</select>{showError('day') && <small id={formId + '-day'} className={styles.error}>{errors.day}</small>}</label>
         </div>

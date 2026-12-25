@@ -45,6 +45,7 @@ export interface Book {
 export interface SearchHit {
   bookSlug: string;
   bookTitle: string;
+  chapterIdx: number;
   chapterTitle: string;
   paragraphId: string;
   /** 高亮片段（含 <mark> 标签） */
