@@ -4,6 +4,7 @@ import Link from 'next/link';
 import BirthForm, { type BirthFormState } from '@/components/BirthForm';
 import { formToBirthInfo } from '@/lib/ziwei/share';
 import { readAnalysisStream } from '@/components/readAnalysisStream';
+import AnalysisReference from '@/components/AnalysisReference';
 import { isValidGregorianDate } from '@/lib/ziwei/true-solar-time';
 import styles from './heming.module.css';
 
@@ -40,7 +41,8 @@ export default function HemingPage() {
   const [formB, setFormB] = useState<BirthFormState | null>(null);
 
   // ─── AI 合盘分析状态 ─────────────────────────────────────
-  const [analysis, setAnalysis] = useState('');
+  const [result, setResult] = useState<{ text: string; reference: string | null } | null>(null);
+  const analysis = result?.text ?? '';
   const [analyzing, setAnalyzing] = useState(false);
   const [question, setQuestion] = useState('');
   const [analysisError, setAnalysisError] = useState('');
@@ -55,7 +57,7 @@ export default function HemingPage() {
     activeRequest.current?.abort();
     activeRequest.current = null;
     setAnalyzing(false);
-    setAnalysis('');
+    setResult(null);
     setQuestion('');
     setAnalysisError('');
     setSubmittedQuestion('');
@@ -88,7 +90,7 @@ export default function HemingPage() {
     setSubmittedQuestion(q || '');
     analysisRef.current?.focus({ preventScroll: true });
     analysisRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-    setAnalysis('');
+    setResult(null);
     setAnalysisError('');
 
     try {
@@ -104,13 +106,14 @@ export default function HemingPage() {
         signal: request.signal,
       });
       if (!res.ok) {
-        const result = await res.json().catch(() => null) as { message?: string } | null;
-        throw new Error(result?.message || `分析请求失败（${res.status}）`);
+        const error = await res.json().catch(() => null) as { message?: string } | null;
+        throw new Error(error?.message || `分析请求失败（${res.status}）`);
       }
       if (!res.body) throw new Error('AI 服务没有返回分析内容');
+      const reference = res.headers.get('X-Ziwei-Reference');
 
       await readAnalysisStream(res.body, (text) => {
-        if (!request.signal.aborted) setAnalysis(text);
+        if (!request.signal.aborted) setResult({ text, reference });
       });
     } catch (error) {
       if (!request.signal.aborted) {
@@ -123,6 +126,10 @@ export default function HemingPage() {
       }
     }
   };
+
+  const status = analyzing
+    ? (analysis ? '正在生成…' : '正在对比双方命盘…')
+    : (analysisError ? '解读中断' : '解读已完成');
 
   return (
     <main className={styles.page}>
@@ -144,7 +151,8 @@ export default function HemingPage() {
         <h2 id="analysis-title" tabIndex={-1} ref={analysisRef}>合盘分析</h2>
         {submittedQuestion && <p className={styles.question}>{submittedQuestion}</p>}
         <p role="status" className={styles.status}>
-          {analyzing ? (analysis ? '正在生成解读…' : '正在对比双方命盘…') : analysis && !analysisError ? '解读已完成' : ''}
+          {(analyzing || analysis.trim()) && status}
+          {analysis.trim() && <AnalysisReference source={result?.reference} pair />}
         </p>
         {analysis && <AiContent text={analysis} streaming={analyzing} />}
         {analysisError && <p role="alert" className={styles.error}>{analysisError}</p>}

@@ -2,12 +2,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { readAnalysisStream } from './readAnalysisStream';
+import AnalysisReference from './AnalysisReference';
 import type { ZiweiChart, Palace } from '@/lib/ziwei/types';
 import type { TimeView } from './TimeNav';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
+  reference?: string | null;
   hidden?: boolean; // don't show user bubble for auto/topic messages
 }
 
@@ -292,10 +294,13 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
     const userMsg: Message = { role: 'user', content: text, hidden };
     const history = [...messagesRef.current, userMsg];
     const apiMessages = history.slice(-20).map(({ role, content }) => ({ role, content }));
-    const showAnswer = (content: string) => {
-      if (!request.signal.aborted) setMessages([...history, { role: 'assistant', content }]);
-    };
+    let reference: string | null = null;
     let answer = '';
+    const showAnswer = (content: string) => {
+      if (!request.signal.aborted) {
+        setMessages([...history, { role: 'assistant', content, reference: answer.trim() ? reference : null }]);
+      }
+    };
     showAnswer('');
     if (!hidden) setInput('');
     setLoading(true);
@@ -315,6 +320,7 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
         throw new Error(detail || `请求失败（${res.status}）`);
       }
       if (!res.body) throw new Error('无响应流');
+      reference = res.headers.get('X-Ziwei-Reference');
 
       await readAnalysisStream(res.body, (content) => {
         answer = content;
@@ -411,10 +417,10 @@ ${selectedSiHua.starName}化${selectedSiHua.siHua}落在【${palaceName}】，�
                 animate={{ opacity: 1, y: 0 }}
               >
                 <div
-                  className="text-[9px] tracking-widest mb-2 flex items-center gap-1.5"
-                  style={{ color: 'var(--t-faint)' }}
+                  className="text-[11px] mb-2"
+                  style={{ color: 'var(--t-text2)' }}
                 >
-                  命理解读
+                  命理解读<AnalysisReference source={msg.reference} />
                 </div>
                 <AiContent text={msg.content} streaming={loading && isLastMsg} />
               </motion.div>

@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/session';
 import { isAnalysisChart, palaceLabel } from '@/lib/ziwei/analysis-input';
+import { lookupReference } from '@/lib/ziwei/reference-data';
+import { chartReferencePrompt } from '@/lib/ziwei/reference-prompt';
 import { isSameOrigin } from '@/lib/auth/validation';
 import { auditedAnalysisStream, withAnalysisAudit, type AnalysisAudit } from '@/lib/auth/query-audit';
 import { STEMS, BRANCHES } from '@/lib/ziwei/constants';
@@ -138,14 +140,16 @@ async function analyze(req: NextRequest, audit: AnalysisAudit) {
 
   // ── 3. 组装 messages ──
   const chartText = serializeChart(body.chart);
+  const historyWindow = history.slice(-20);
+  const reference = chartReferencePrompt(await lookupReference(body.chart).catch(() => null), historyWindow);
   const systemContent = `${SYSTEM_PROMPT}
 
 以下是当前命盘的排盘数据，回答时必须严格基于这份数据，不要臆造未出现的星曜或宫位：
 
-${chartText}`;
+${chartText}${reference}`;
 
   // 限制携带的历史长度，避免超出上下文
-  const trimmed = history.slice(-20).map((m) => ({
+  const trimmed = historyWindow.map((m) => ({
     role: m.role === 'assistant' ? 'assistant' : 'user',
     content: String(m.content ?? ''),
   }));
@@ -204,6 +208,7 @@ ${chartText}`;
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
+      'X-Ziwei-Reference': reference ? 'v4' : 'none',
     },
   });
 }

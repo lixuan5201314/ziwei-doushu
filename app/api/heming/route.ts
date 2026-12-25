@@ -2,6 +2,8 @@ import { NextRequest } from 'next/server';
 import { getCurrentUser } from '@/lib/auth/session';
 import { allowAuthAttempt } from '@/lib/auth/rate-limit';
 import { isAnalysisChart, palaceLabel } from '@/lib/ziwei/analysis-input';
+import { lookupReference } from '@/lib/ziwei/reference-data';
+import { pairReferencePrompt } from '@/lib/ziwei/reference-prompt';
 import { isSameOrigin } from '@/lib/auth/validation';
 import { auditedAnalysisStream, withAnalysisAudit, type AnalysisAudit } from '@/lib/auth/query-audit';
 import { STEMS, BRANCHES } from '@/lib/ziwei/constants';
@@ -106,6 +108,11 @@ async function analyze(request: NextRequest, audit: AnalysisAudit) {
     return Response.json({ message: 'AI 服务尚未配置，请联系管理员' }, { status: 503 });
   }
 
+  const [a, b] = await Promise.all([
+    lookupReference(body.chartA).catch(() => null),
+    lookupReference(body.chartB).catch(() => null),
+  ]);
+  const reference = pairReferencePrompt(a, b, question);
   let upstream: Response;
   try {
     upstream = await fetch(`${baseUrl}/chat/completions`, {
@@ -114,7 +121,7 @@ async function analyze(request: NextRequest, audit: AnalysisAudit) {
       body: JSON.stringify({
         model,
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: SYSTEM_PROMPT + reference.prompt },
           { role: 'user', content: userContent },
         ],
         stream: true,
@@ -146,6 +153,7 @@ async function analyze(request: NextRequest, audit: AnalysisAudit) {
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
+      'X-Ziwei-Reference': reference.status,
     },
   });
 }

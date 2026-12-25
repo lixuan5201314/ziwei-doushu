@@ -13,7 +13,7 @@ export default function TermsPage() {
       </header>
       <main style={{ maxWidth: 800, margin: '0 auto', padding: '60px 24px 80px', color: 'var(--tx-1)', lineHeight: 1.8 }}>
         <h1 style={{ fontSize: 28, fontWeight: 600, marginBottom: 8 }}>服务条款</h1>
-        <p style={{ fontSize: 12, color: 'var(--tx-3)', marginBottom: 32 }}>最后更新：2026年4月</p>
+        <p style={{ fontSize: 12, color: 'var(--tx-3)', marginBottom: 32 }}>最后更新：2026年12月25日</p>
 
       <h2 style={{ fontSize: 18, marginTop: 32, marginBottom: 12 }}>1. 服务概述</h2>
       <p>紫微命盘（以下简称"本平台"）基于倪海厦《天纪》紫微斗数体系提供命盘排盘与解读服务。本平台所有命理内容仅供参考，<strong>不构成任何医疗、投资、法律、心理咨询或人生重大决策建议</strong>。</p>
@@ -50,6 +50,20 @@ export default function TermsPage() {
 
       <h2 style={{ fontSize: 18, marginTop: 32, marginBottom: 12 }}>7. 联系方式</h2>
       <p>如有疑问，请通过本平台公布的客服微信 / 邮箱联系。</p>
+
+        <aside id="dataset" style={{ scrollMarginTop: 80, marginTop: 32 }}>
+          <h2 style={{ fontSize: 18, marginBottom: 12 }}>解读数据来源</h2>
+          <p>
+            本站使用王多鱼AI发布的《
+            <a href="https://github.com/Renhuai123/ziwei-doushu" className="underline underline-offset-2">
+              紫微斗数开源解读数据集 v4.0
+            </a>
+            》（674,976 张命盘，每张 13 项解读）。数据集采用
+            <a href="https://creativecommons.org/licenses/by/4.0/legalcode.zh-Hans" className="underline underline-offset-2"> CC BY 4.0 </a>
+            许可。本站按年份重建索引，保留原文，匹配后选取与问题相关的片段供 AI 参考。
+            解读库覆盖 1950 至 2026 年。时辰不详、未匹配或数据暂时不可用时，仅依据盘面解读。
+          </p>
+        </aside>
 
         <p style={{ marginTop: 48, fontSize: 12, color: 'var(--tx-3)' }}>
           <a href="/privacy" style={{ color: 'var(--ac)' }}>隐私政策</a> · <a href="/" style={{ color: 'var(--ac)' }}>返回首页</a>
